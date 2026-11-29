@@ -335,8 +335,12 @@ void Graph::process (const float* const* in, int numIn, float* const* out, int n
 
     // This block's notes, for the nodes that take them (always drained so the queue never fills).
     blockMidi.clear();
+    int rigChannel = 1;
     if (auto* bus = noteBus.load())
+    {
         bus->drain (blockMidi);
+        rigChannel = bus->rigChannel.load (std::memory_order_relaxed);
+    }
 
     for (size_t k = 0; k < plan->ordered.size(); ++k)
     {
@@ -344,7 +348,7 @@ void Graph::process (const float* const* in, int numIn, float* const* out, int n
         auto& buf = plan->buffers[k];
 
         if (node.acceptsMidi())
-            node.setMidiIn (&blockMidi);
+            node.setMidiIn (&blockMidi, rigChannel);
 
         if (buf.getNumSamples() < numSamples)
             return;   // the plan has not been prepared for this block size

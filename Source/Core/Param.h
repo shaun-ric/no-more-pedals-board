@@ -26,6 +26,7 @@ struct Param
     bool customUi = false;    // saved in presets like any setting, but the node's panel draws it itself (and it gets no MIDI address)
     bool structural = false;  // part of the graph's layout (such as an interface channel), saved with the
                               // scene's graph rather than in presets
+    juce::String zeroText;    // shown instead of "0" when the value is 0 (such as "The rig's channel")
     std::atomic<float> value { 0.0f };
 
     float get() const noexcept { return value.load (std::memory_order_relaxed); }
@@ -82,6 +83,7 @@ public:
         p->hidden = false;
         p->customUi = false;
         p->structural = false;
+        p->zeroText = {};
         p->value.store (def);
         return p;
     }

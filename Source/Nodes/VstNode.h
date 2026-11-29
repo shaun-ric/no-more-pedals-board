@@ -68,6 +68,7 @@ protected:
 private:
     const bool instrument;
     Param* level = nullptr;         // instruments only: output level in dB
+    Param* midiChannel = nullptr;   // instruments only: 0 = the rig's MIDI channel, else 1-16
     float lastGain = 1.0f;
     Param* passthrough = nullptr;   // when off: pass the input through (default) instead of silence
     std::atomic<bool> needsReset { false };

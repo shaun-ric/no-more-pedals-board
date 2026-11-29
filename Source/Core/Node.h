@@ -87,7 +87,8 @@ public:
 
     // Nodes that take notes (VST3 instruments). The graph hands them the block's MIDI before run().
     virtual bool acceptsMidi() const { return false; }
-    void setMidiIn (const juce::MidiBuffer* m) noexcept { midiIn = m; }
+    // `rigChannel` is the rig's MIDI channel (1-16), for nodes that listen to it by default.
+    void setMidiIn (const juce::MidiBuffer* m, int rigChannel = 1) noexcept { midiIn = m; midiRigChannel = rigChannel; }
 
     virtual int latencySamples() const { return 0; }          // the graph delays parallel paths to match (read when the graph is committed)
     virtual bool isInput() const { return false; }
@@ -197,6 +198,7 @@ protected:
 
     ParamRegistry& params() noexcept { return registry; }
     const juce::MidiBuffer* midiIn = nullptr;   // audio thread: this block's notes, if acceptsMidi()
+    int midiRigChannel = 1;                     // audio thread: the rig's MIDI channel this block
 
     Param* addNumber (const char* shortName, const juce::String& display, float min, float max,
                       float def, float step, const juce::String& unit = {}, bool persist = false)

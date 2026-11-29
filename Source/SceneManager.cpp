@@ -241,20 +241,19 @@ bool SceneManager::createScene (const juce::String& name, int pc, juce::String& 
     for (int n = 2; library.sceneFile (id).existsAsFile(); ++n)
         id = Library::slug (name) + "-" + juce::String (n);
 
-    saveGraph();   // so the copy has the current graph, with its latest settings
+    saveGraph();   // the scene being left keeps its latest settings
 
-    // Start from a copy of the current scene, so its graph and MIDI bindings carry over.
-    const juce::var root = juce::JSON::parse (library.sceneFile (currentId));
-    auto* obj = root.getDynamicObject();
-
-    if (obj == nullptr)
-    {
-        error = "The current scene's file could not be read.";
-        return false;
-    }
-
+    // A new scene is a blank page: no nodes, no connections, no MIDI bindings (README section 42). Nodes are
+    // added on the Edit tab with Add node...
+    auto* obj = new juce::DynamicObject();
+    const juce::var root (obj);
     obj->setProperty ("name", name);
     obj->setProperty ("pc", pc);
+
+    auto* graph = new juce::DynamicObject();
+    graph->setProperty ("nodes", juce::Array<juce::var>());
+    graph->setProperty ("edges", juce::Array<juce::var>());
+    obj->setProperty ("graph", juce::var (graph));
 
     const juce::File file = library.sceneFile (id);
     file.getParentDirectory().createDirectory();

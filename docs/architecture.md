@@ -13,13 +13,13 @@
 - `Core/Rig.*`: control thread. Commands applied off the audio thread; `loadNodeFile`, `loadPresetFile` (skips if same path), `applyScenePreset` (loads preset files, then settings, then `presetApplied`), nested `fade()`.
 - `Core/Library.*`: reads/writes scenes, presets, setlists, assets; `Library::slug` for ids; `lib:` file references relative to the library root.
 - `Nodes/`: input, output, NAM amp (loudness matching, input calibration, `passthrough`), IR, gate, compressor, overdrive, chorus, delay, reverb, eq3, eqshelf, eq10, VST3 effect, VSTi, MIDI out; `NodeFactory.cpp` registers types.
-- `MidiRouter.*`: bindings (in scene files), global bindings in `midi-map.json` (`setlist:next/prev`, `slot:N`), note/pitch bend forwarding to instruments.
+- `MidiRouter.*`: bindings (in scene files), global bindings in `midi-map.json` (`setlist:next/prev`, `slot:N`, `tuner`), note/pitch bend forwarding to instruments. `NoteBus` keeps each event's channel; each `vsti` node filters to its `midichannel` (0 = `NoteBus::rigChannel`) and moves events to channel 1 for the plugin.
 - `SceneManager.*`, `SetlistManager.h`, `MainComponent.*`: tabs Play, Stage, Edit, Setlist, Setup, Diagnostics; `SlotsPanel.h`, `StageView.h`, `PluginWindow.h`, `NodesPanel.h`, `GraphView.h`.
 - Libraries: NeuralAmpModelerCore (third_party), JUCE 8.0.6 via CMake, optional ASIO SDK (`-DASIO_SDK_DIR`).
 
 ## Library layout (Documents\RigBench)
 - `NAM/`, `IR/`: user model/IR folders (asset folders are exactly `NAM` and `IR`).
-- `scenes/<scene>.scene.json`: `{name, pc, midi?, graph{nodes[{id,type,name,active,props,file?,text?,x?,y?,colour?}], edges[{from,to,enabled}]}}`
+- `scenes/<scene>.scene.json`: `{name, pc, midi?, graph{nodes[{id,type,name,active,props,file?,text?,x?,y?,colour?}], edges[{from,to,enabled}]}}`. New scenes start with empty `nodes` and `edges`. A `vsti` node's `midichannel` prop (structural) is 0 for the rig's channel or 1-16.
 - `scenes/<scene>/presets/<id>.preset.json`: scene preset `{version,id,name,slot,nodes[{node,preset,active}],edges[{edge:"from>to",enabled,level}]}`; `slot` is unique per scene.
 - `presets/<nodeType>/<id>.preset.json`: node preset `{version,id,name,nodeType,slot,values{},file?}`; `file` is `lib:NAM/...` or `lib:IR/...`.
 - `setlists/<id>.setlist.json`: `{version,name,entries[{scene,preset,name,slots[8]}]}`; slot i = preset id for button i+1.

@@ -124,6 +124,7 @@ bool MidiRouter::loadOrCreate (const juce::File& mapFile, juce::String& notice)
     }
 
     globalChannel = channel;
+    rig.notes().rigChannel.store (channel);
     this->mapFile = mapFile;
 
     saveGlobal();
@@ -359,9 +360,10 @@ void MidiRouter::processMessage (const juce::MidiMessage& m)
         return;
     }
 
-    // Notes and the few controllers an instrument uses go to the VST3 instruments, unless the address is
-    // bound to a setting (a binding always wins). Notes are shown in the monitor like everything else.
-    if (m.getChannel() == globalChannel.load() && NoteBus::wanted (m))
+    // Notes and the few controllers an instrument uses go to the VST3 instruments, on any channel (each
+    // instrument node listens to one: the rig's channel unless set otherwise), unless the address is bound
+    // to a setting (a binding always wins). Notes are shown in the monitor like everything else.
+    if (NoteBus::wanted (m))
     {
         const bool isNote = m.isNoteOnOrOff();
         const bool isCc = m.isController();
