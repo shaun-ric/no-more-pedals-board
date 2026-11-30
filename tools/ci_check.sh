@@ -70,6 +70,9 @@ expect t6 "pitch: found 9 of 9, worst error under 1.5 cents 1" "notes: E2 A2 +12
 # in series), and the presets held in memory.
 expect t7 "parallel: 1 1 1 0" "series: 1 1 1" "known: 1 1 0" "listed-off: 0 1" "two-new: 1 0" "cache: found 1 fields 1" \
           "cache: held 1 reread 1" "cache: own-write 1 deleted 1 by-slot-gone 1" "cache: scene preset 1 by-slot 1 missing 1"
+# Crash record: a session with no "RigBench closed" line is found, also across two daily log files (README section 44).
+expect t8 "scan: clean 1 crashed 0 empty 1 clean-then-crash 0 crash-then-clean 1" \
+          "files: none 1 midnight-crash 0 midnight-clean 1 unclosed 0 closed 1"
 # Invalid audio (NaN, inf, absurd levels) never latches an output: the faulty node is silenced and reset, the output
 # limiter never sees it, and the guitar is back on the next block (README section 43).
 expect t9 "nan: stuck 0 finite 1 faults 1 resets 1 resumed 1" "inf: stuck 0 finite 1 faults 1 resets 1 resumed 1" \

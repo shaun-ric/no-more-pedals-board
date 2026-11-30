@@ -24,7 +24,17 @@ namespace
 
 MainComponent::MainComponent()
 {
+    // Did the last session end with "RigBench closed"? Read before this session writes its own first line.
+    previousSessionCrashed = ! events.previousSessionEndedCleanly();
+
     events.add ("RigBench " + juce::JUCEApplication::getInstance()->getApplicationVersion() + " started");
+    EventLog::installCrashHandler (&events);   // README section 44
+
+    if (previousSessionCrashed)
+    {
+        events.add ("Previous session ended without closing (crash, hang or power loss)");
+        rig.setProblem ("crash", "The last session ended without closing (crash, hang or power loss): see the event log");
+    }
     events.flush();
 
     // ---- The rig: its graph starts empty and is built from the current scene ------
@@ -532,6 +542,7 @@ MainComponent::~MainComponent()
 
     events.add ("RigBench closed");
     events.flush();
+    EventLog::installCrashHandler (nullptr);
 }
 
 void MainComponent::updateTabVisibility()
@@ -1802,6 +1813,10 @@ void MainComponent::logChanges()
     const int playing = setlists.playingIndex();
     if (playing != loggedEntry)
     {
+        // The "last session ended without closing" warning stays until the first song change after startup.
+        if (loggedEntry != -2)
+            rig.setProblem ("crash", {});
+
         loggedEntry = playing;
 
         if (playing >= 0)

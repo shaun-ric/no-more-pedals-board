@@ -507,3 +507,12 @@ Each Cab IR node was using about 6.5% of the buffer deadline on average (Diagnos
 - The status strip shows "<node> produced invalid audio (NaN/inf); it was muted and reset", and the event log gets a line (at most one every 10 seconds per node, with the number of silenced blocks). The warning clears after 60 seconds without another fault.
 
 The check costs one integer comparison per sample per node. Nothing else changes. **To test on the rig:** nothing to hear; check on Diagnostics that the per-node CPU figures are where they were. If a warning like the one above ever appears, note the song and node and send the log.
+
+## 44. A record of crashes
+
+- **At startup** the app reads the end of the event log. If the last session has no "RigBench closed" line (the app crashed, hung and was ended in Task Manager, or the power went), it writes "Previous session ended without closing (crash, hang or power loss)" to the log and shows a warning on the status strip, which goes away at the first song change.
+- **If the app crashes**, it tries to write "CRASH: RigBench stopped unexpectedly" and a stack trace to the event log, together with any lines not yet written. A crashed program cannot always do this; the warning at the next start does not depend on it.
+
+Nothing restarts the app by itself yet (see the questions in `docs/proposals/plan-2026-11-30.md`).
+
+**To test on the rig:** end `RigBench.exe` in Task Manager, start it again: the warning shows and the log has the line. Close it normally and start it again: no warning.

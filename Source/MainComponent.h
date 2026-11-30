@@ -117,6 +117,7 @@ private:
     // ---- Startup on the last setlist entry --------------------------------------------------------------
     struct StartupEntry { juce::String scene, preset; int index = -1; };
     StartupEntry readStartupEntry() const;
+    bool previousSessionCrashed = false;   // the last session's log has no "RigBench closed" (README section 44)
     int savedEntry = -1;              // the setlist entry last playing, remembered in settings.json
     juce::String savedEntrySetlist;   // which setlist that entry belongs to
 
