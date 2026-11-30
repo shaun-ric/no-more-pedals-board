@@ -12,6 +12,9 @@ Gapless part changes (with the Setup fallback toggle), preset cache, EQ and dela
 ## Built 2026-11-16 on branch feature/master-output-volume, not yet confirmed on the rig (README section 39)
 Master output volume per output, outside scenes: Stage channel strips (minimisable) and Setup rows.
 
+## Built 2026-11-29 on branch feature/vsti-channel-faders-blank-scene, not yet confirmed on the rig (README section 42)
+Instrument MIDI channel setting, linear-in-dB master faders that follow the pointer, blank new scenes.
+
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.
 - Possible transient on re-enabling a capture (amp has no `onActivate` reset). More exposed since part changes stopped muting the outputs (README section 35).

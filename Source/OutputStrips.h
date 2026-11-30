@@ -50,12 +50,12 @@ public:
             auto& sl = s->slider;
             sl.setSliderStyle (style == Style::stage ? juce::Slider::LinearVertical : juce::Slider::LinearHorizontal);
             sl.setTextBoxStyle (style == Style::stage ? juce::Slider::NoTextBox : juce::Slider::TextBoxRight, false, 70, 24);
+            // Linear in dB (README section 42): the middle of the fader is -30 dB. The fader follows the
+            // pointer: touching the track moves it there, and dragging keeps it under the finger.
             sl.setRange (offDb, maxDb, 0.5);
-            sl.setSkewFactorFromMidPoint (-18.0);
             sl.setDoubleClickReturnValue (true, 0.0);
-            // A touch on the track does not jump the volume there: only dragging the fader moves it, so a
-            // stray touch on stage cannot suddenly make an output loud or silent.
-            sl.setSliderSnapsToMousePosition (false);
+            sl.setSliderSnapsToMousePosition (true);
+            sl.setVelocityBasedMode (false);
             sl.setScrollWheelEnabled (false);   // the mouse wheel never changes a setting
             sl.textFromValueFunction = [] (double v) { return textFor ((float) v); };
             sl.valueFromTextFunction = [] (const juce::String& t)

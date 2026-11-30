@@ -51,7 +51,16 @@ VstNode::VstNode (const std::string& id, const juce::String& name, ParamRegistry
     passthrough = addToggle ("passthrough", "Pass audio through when off", ! isInstrument);
 
     if (instrument)
+    {
         level = addNumber ("level", "Level", -48.0f, 12.0f, 0.0f, 0.1f, " dB");
+
+        // Which MIDI channel's notes this instrument plays (README section 42). 0 is the rig's channel (Setup
+        // tab), as before; 1-16 picks one, so two instruments can be played from different channels. Saved
+        // with the scene, like an interface channel, not in presets.
+        midiChannel = addNumber ("midichannel", "Listens to MIDI channel", 0.0f, 16.0f, 0.0f, 1.0f);
+        midiChannel->structural = true;
+        midiChannel->zeroText = "The rig's channel";
+    }
 }
 
 VstNode::~VstNode() = default;
@@ -157,6 +166,7 @@ void VstNode::prepare (double sampleRate, int maxBlockSize)
     current->plugin->prepareToPlay (sampleRate, maxBlockSize);
     current->work.setSize (juce::jmax (1, current->numIn, current->numOut), juce::jmax (1, maxBlockSize));
     current->work.clear();
+    current->midi.ensureSize (8192);   // room for a block's notes, so the audio thread never grows it
     latency = current->plugin->getLatencySamples();
 }
 
@@ -252,6 +262,7 @@ std::shared_ptr<VstNode::Loaded> VstNode::prepareLoad (const juce::File& file, j
     plugin.prepareToPlay (sr, block);
     fresh->work.setSize (juce::jmax (1, fresh->numIn, fresh->numOut), juce::jmax (1, block));
     fresh->work.clear();
+    fresh->midi.ensureSize (8192);
 
     // Settings: hide the ones from a previous plugin in this node, then register this plugin's.
     for (auto* p : params().all())
@@ -362,7 +373,24 @@ void VstNode::process (juce::AudioBuffer<float>& buffer, int numSamples)
     juce::AudioBuffer<float> view (L.work.getArrayOfWritePointers(), channels, numSamples);
     L.midi.clear();
     if (instrument && midiIn != nullptr)
-        L.midi.addEvents (*midiIn, 0, numSamples, 0);
+    {
+        // Only the chosen channel's events, moved to channel 1 for the plugin.
+        const int chosen = midiChannel != nullptr ? juce::roundToInt (midiChannel->get()) : 0;
+        const int listen = chosen >= 1 && chosen <= 16 ? chosen : midiRigChannel;
+
+        for (const auto meta : *midiIn)
+        {
+            if (meta.numBytes < 1 || meta.numBytes > 3 || (meta.data[0] & 0xf0) == 0xf0)
+                continue;
+            if ((meta.data[0] & 0x0f) + 1 != listen)
+                continue;
+
+            juce::uint8 bytes[3] = { (juce::uint8) (meta.data[0] & 0xf0), 0, 0 };
+            for (int i = 1; i < meta.numBytes; ++i)
+                bytes[i] = meta.data[i];
+            L.midi.addEvent (bytes, meta.numBytes, 0);
+        }
+    }
     L.plugin->processBlock (view, L.midi);
 
     if (L.numOut <= 0)

@@ -4,8 +4,9 @@
 
 // Carries the notes (and the few controllers an instrument needs) from the MIDI thread to the audio
 // thread. The audio thread drains it once per block, and the graph hands the result to every node that
-// takes MIDI (the VST3 instruments). Events are all moved to MIDI channel 1 for the plugins and happen at
-// the start of the block.
+// takes MIDI (the VST3 instruments). Events keep their MIDI channel: each instrument node picks the channel
+// it listens to (by default the rig's channel, `rigChannel`) and moves those events to channel 1 for its
+// plugin. Events happen at the start of the block.
 class NoteBus
 {
 public:
@@ -20,7 +21,6 @@ public:
         e.size = (juce::uint8) juce::jmin (3, m.getRawDataSize());
         for (int i = 0; i < e.size; ++i)
             e.data[i] = raw[i];
-        e.data[0] = (juce::uint8) ((e.data[0] & 0xf0) | 0);   // channel 1
 
         const juce::SpinLock::ScopedLockType lock (writeLock);
         int start1, size1, start2, size2;
@@ -68,6 +68,9 @@ public:
 
         return false;
     }
+
+    // The rig's MIDI channel (Setup tab), 1-16: what an instrument set to "The rig's channel" listens to.
+    std::atomic<int> rigChannel { 1 };
 
 private:
     struct Event { juce::uint8 data[3] { 0, 0, 0 }; juce::uint8 size = 0; };

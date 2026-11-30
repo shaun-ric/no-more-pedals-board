@@ -711,6 +711,16 @@ private:
             r.slider->setTextBoxStyle (juce::Slider::TextBoxRight, false, 80, 22);
             r.slider->setRange (p->min, p->max, p->step);
             r.slider->setTextValueSuffix (p->unit);
+            if (p->zeroText.isNotEmpty())
+            {
+                const auto zero = p->zeroText;
+                const auto unit = p->unit;
+                r.slider->textFromValueFunction = [zero, unit] (double v)
+                {
+                    return v < 0.5 ? zero : juce::String (juce::roundToInt (v)) + unit;
+                };
+                r.slider->valueFromTextFunction = [] (const juce::String& t) { return t.getDoubleValue(); };
+            }
             r.slider->setValue (p->get(), juce::dontSendNotification);
 
             auto* s = r.slider.get();
