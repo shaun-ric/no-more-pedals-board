@@ -536,3 +536,14 @@ Now `settings.json` also remembers the part (scene preset) playing in the curren
 **A normal start is unchanged:** after closing the app normally, it comes back on the last song's first part.
 
 **To test on the rig:** play a song, switch to its chorus, end `RigBench.exe` in Task Manager and start it again: same song, chorus sound. Then close it normally and start it again: same song, first part.
+
+## 47. A MIDI controller that is unplugged is reported, and works again when it is back
+
+Before, if the MIDI Captain or the FCB1010 was unplugged (or its USB connection reset), nothing said so, and it could stay dead after being plugged back in until the app was restarted.
+
+- Every MIDI input that was switched on (on the Setup tab, now or in an earlier session) is watched. If one disappears, the status strip shows **"MIDI controller lost: <name>"** and the event log says "MIDI input lost".
+- When it is plugged back in, the app closes and reopens it (so no dead connection is left behind), the warning clears, and the log says "MIDI input back". If Windows gives it a new identity on another USB port, it is found by name.
+- Whenever the list of MIDI devices changes (anything plugged in or out), every watched controller that is present is reopened the same way, so a quick unplug and replug is covered too. This takes a few milliseconds per controller.
+- A controller you switch off on the Setup tab is no longer watched.
+
+**To test on the rig (important before the gig):** unplug the MIDI Captain for 10 seconds: the warning shows. Plug it back and press Next: it works within about 2 seconds and the warning clears. Do the same once more after switching the input on in the same session (without restarting). If a switch does nothing after replugging, that is a failure: note it and restart the app.

@@ -72,6 +72,17 @@ private:
     uint64_t lastBlockCount = 0;
     juce::String lastRetryError;
 
+    // ---- MIDI controllers that go away (README section 47) -----------------------------------------------
+    // Inputs that were enabled (in device.xml at startup, or switched on during the session). One that is gone
+    // raises a warning; when it comes back it is closed and opened again, because JUCE keeps a dead handle open
+    // for it and then does not reopen it. Message thread only.
+    struct WantedMidi { juce::String name, identifier; bool lost = false; };
+    std::vector<WantedMidi> wantedMidi;
+    juce::MidiDeviceListConnection midiListConnection;
+    std::atomic<bool> midiListChanged { false };
+    int midiCheckTicks = 0;
+    void checkMidiInputs (bool reopenPresent);
+
     // ---- Tuner (README section 36) ----------------------------------------------------------------------
     struct TickTimer : juce::Timer
     {

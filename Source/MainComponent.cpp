@@ -65,6 +65,13 @@ MainComponent::MainComponent()
 
     deviceManager.addChangeListener (this);   // device changes made on the Setup tab are saved straight away
 
+    // The MIDI inputs to keep an eye on (README section 47): those saved as enabled, even if unplugged now.
+    if (saved != nullptr)
+        for (auto* c : saved->getChildWithTagNameIterator ("MIDIINPUT"))
+            wantedMidi.push_back ({ c->getStringAttribute ("name"), c->getStringAttribute ("identifier"), false });
+
+    midiListConnection = juce::MidiDeviceListConnection::make ([this] { midiListChanged = true; });
+
     if (buildError.isEmpty())
         deviceManager.addAudioCallback (&engine);
 
@@ -540,6 +547,7 @@ MainComponent::~MainComponent()
     pluginWindows.clear();
     tabs.removeChangeListener (this);
     deviceManager.removeChangeListener (this);
+    midiListConnection.reset();
     deviceManager.removeMidiInputDeviceCallback ({}, &midiRouter);
     deviceManager.removeAudioCallback (&engine);
     midiRouter.setEventLog (nullptr);
@@ -1711,6 +1719,89 @@ void MainComponent::tunerTick()
     }
 }
 
+// MIDI controllers that go away and come back (README section 47). `reopenPresent`: the device list just changed,
+// so every wanted input that is present is closed and opened again (a quick unplug and replug may not have been
+// seen as "lost", and JUCE would keep the dead handle).
+void MainComponent::checkMidiInputs (bool reopenPresent)
+{
+    const auto available = juce::MidiInput::getAvailableDevices();
+
+    auto find = [&available] (const WantedMidi& w) -> const juce::MidiDeviceInfo*
+    {
+        for (const auto& d : available)
+            if (d.identifier == w.identifier)
+                return &d;
+        for (const auto& d : available)   // Windows can give a replugged device a new identifier
+            if (d.name == w.name)
+                return &d;
+        return nullptr;
+    };
+
+    // Inputs switched on during this session become wanted too.
+    for (const auto& d : available)
+        if (deviceManager.isMidiInputDeviceEnabled (d.identifier))
+        {
+            bool known = false;
+            for (auto& w : wantedMidi)
+                if (w.identifier == d.identifier || (w.name == d.name && ! w.lost))
+                {
+                    w.identifier = d.identifier;
+                    known = true;
+                }
+            if (! known)
+                wantedMidi.push_back ({ d.name, d.identifier, false });
+        }
+
+    for (auto it = wantedMidi.begin(); it != wantedMidi.end();)
+    {
+        auto& w = *it;
+        const std::string key = "midiin:" + w.name.toStdString();
+        const auto* now = find (w);
+
+        if (now == nullptr)
+        {
+            if (! w.lost)
+            {
+                w.lost = true;
+                rig.setProblem (key, "MIDI controller lost: " + w.name + " (its switches do nothing until it is back)");
+                events.add ("MIDI input lost: " + w.name);
+            }
+        }
+        else if (w.lost || reopenPresent)
+        {
+            const juce::String id = now->identifier;
+            if (id != w.identifier)
+                deviceManager.setMidiInputDeviceEnabled (w.identifier, false);   // the dead handle under the old identifier
+            deviceManager.setMidiInputDeviceEnabled (id, false);
+            deviceManager.setMidiInputDeviceEnabled (id, true);
+            w.identifier = id;
+
+            const bool open = deviceManager.isMidiInputDeviceEnabled (id);
+            if (w.lost || ! open)
+                events.add (open ? "MIDI input back: " + w.name : "MIDI input back but could not be opened: " + w.name);
+            rig.setProblem (key, open ? juce::String() : "MIDI controller " + w.name + " is plugged in but could not be opened");
+            w.lost = ! open;
+        }
+        else if (! deviceManager.isMidiInputDeviceEnabled (now->identifier))
+        {
+            if (currentTab() == tabSetup)
+            {
+                // Switched off by hand on the Setup tab: no longer watched.
+                rig.setProblem (key, {});
+                it = wantedMidi.erase (it);
+                continue;
+            }
+
+            // Wanted, present, but not open (it failed to open at startup, say): try again, and say so if it fails.
+            deviceManager.setMidiInputDeviceEnabled (now->identifier, true);
+            const bool open = deviceManager.isMidiInputDeviceEnabled (now->identifier);
+            rig.setProblem (key, open ? juce::String() : "MIDI controller " + w.name + " is plugged in but could not be opened");
+        }
+
+        ++it;
+    }
+}
+
 // Invalid audio (README section 43). Called by the UI timer. The audio thread has already silenced the bad block
 // and reset the node; this tells the player and the event log, and reloads a NAM capture that is still producing
 // invalid audio a tick later (a WaveNet capture recovers by itself within about 85 ms; an LSTM capture never does).
@@ -1949,6 +2040,15 @@ void MainComponent::timerCallback()
     }
 
     checkFaults();
+
+    {
+        const bool listChanged = midiListChanged.exchange (false);
+        if (listChanged || ++midiCheckTicks >= 8)   // at once when a device comes or goes, else every 2 s
+        {
+            midiCheckTicks = 0;
+            checkMidiInputs (listChanged);
+        }
+    }
 
     const auto fresh = midiRouter.takeLog();
     updateStatusStrip (fresh);
