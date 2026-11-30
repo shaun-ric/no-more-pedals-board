@@ -75,6 +75,17 @@ public:
 
     void refresh() { repaint(); }   // chips follow changes made by MIDI
 
+    // The health pill in the song box (README section 49): a word ("OK", "DROPOUT 25 s", "WARNING", "NO AUDIO",
+    // "MIDI LOST") and a level, 0 fine (green), 1 look at this (amber), 2 problem now (red). Touching it does nothing.
+    void setHealth (const juce::String& text, int level)
+    {
+        if (text == healthText && level == healthLevel)
+            return;
+        healthText = text;
+        healthLevel = level;
+        repaint (healthRect);
+    }
+
     void paint (juce::Graphics& g) override
     {
         g.fillAll (juce::Colour (0xff101214));
@@ -99,7 +110,18 @@ public:
         g.setColour (juce::Colours::black);
         g.setFont (juce::FontOptions (40.0f, juce::Font::bold));
         g.drawFittedText (song.current.isNotEmpty() ? song.current : juce::String ("(no song)"),
-                          currentRect.reduced (16, 10).withTrimmedBottom (28), juce::Justification::centred, 2);
+                          currentRect.reduced (16, 10).withTrimmedTop (healthRect.getHeight()).withTrimmedBottom (28),
+                          juce::Justification::centred, 2);
+
+        // The health pill, top right of the song box: always a word as well as a colour.
+        if (healthText.isNotEmpty())
+        {
+            g.setColour (healthLevel >= 2 ? juce::Colour (0xffe05a4a) : healthLevel == 1 ? juce::Colour (0xffe0b030) : juce::Colour (0xff3fd06a));
+            g.fillRoundedRectangle (healthRect.toFloat(), 10.0f);
+            g.setColour (juce::Colours::black);
+            g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+            g.drawFittedText (healthText, healthRect.reduced (6, 0), juce::Justification::centred, 1);
+        }
         g.setFont (juce::FontOptions (16.0f));
         g.setColour (juce::Colour (0xff3a3d42));
         g.drawText (song.detail, currentRect.reduced (16, 8).removeFromBottom (24), juce::Justification::centred);
@@ -184,6 +206,7 @@ public:
         }
 
         tunerRect = juce::Rectangle<int> (currentRect.getRight() - 92, currentRect.getBottom() - 38, 84, 30);
+        healthRect = juce::Rectangle<int> (currentRect.getRight() - 168, currentRect.getY() + 8, 160, 40);
         tunerArea = area.getUnion (chipArea);
 
         buttonRects.clear();
@@ -288,6 +311,10 @@ private:
                             : juce::String (std::abs (rounded)) + (rounded > 0 ? " cents sharp" : " cents flat"),
                     readout, juce::Justification::centred);
     }
+
+    juce::String healthText;
+    int healthLevel = 0;
+    juce::Rectangle<int> healthRect;
 
     bool tunerOn = false;
     juce::String tunerNote;

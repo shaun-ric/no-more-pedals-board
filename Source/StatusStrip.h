@@ -3,7 +3,8 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 // A thin strip along the bottom of the window, on every tab: where you are, how hard the machine is
-// working, and the latest warning or MIDI message. It turns amber for a warning and red for a problem.
+// working, and the latest warning or MIDI message. It turns amber for a warning and red for a problem now
+// (a dropout in the last 10 s, no audio device, a lost MIDI controller; README section 49).
 class StatusStrip : public juce::Component
 {
 public:
@@ -30,7 +31,7 @@ public:
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 5.0f);
 
         g.setColour (juce::Colours::white.withAlpha (0.92f));
-        g.setFont (juce::FontOptions (14.0f));
+        g.setFont (juce::FontOptions (16.0f));
 
         auto area = getLocalBounds().reduced (10, 0);
         const int third = area.getWidth() / 3;

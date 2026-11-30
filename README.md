@@ -555,3 +555,15 @@ Before, if the MIDI Captain or the FCB1010 was unplugged (or its USB connection 
 - The Diagnostics "Proposed targets" check now reads "no dropouts" and includes late callbacks.
 
 **To test on the rig:** during the 60-minute soak, late callbacks should stay at 0. Note whether xruns show `n/r`. If late callbacks appear when you minimise or restore the window or open Task Manager, the cause is Windows, not the rig's processing: please send the log.
+
+## 49. A health light that means "now"
+
+Before, the status strip turned red after the first dropout and stayed red until **Reset stats**, so one dropout in the soundcheck left it red for the whole gig and a real problem later looked the same.
+
+- **The colour now follows what happened recently.** Red while there is no audio device, the device is being reconnected, a MIDI controller is lost (section 47), or a dropout (a late audio block, a late callback or a driver xrun) happened in the last 10 seconds. Amber for the next 50 seconds ("Dropout 25 s ago" on the strip), while any warning is shown, or when the mean CPU is above 60%. Green otherwise. The totals since start are still on the Diagnostics tab and in the event log.
+- **Stage health pill.** The song box on the Stage tab has a pill in its top-right corner with a word as well as a colour: **OK** (green), **DROPOUT 25 s** or **WARNING** (amber), **DROPOUT**, **NO AUDIO** or **MIDI LOST** (red). Touching it does nothing. The song name moves down a little to make room.
+- The status strip text is larger (16 px) and the strip slightly taller.
+
+**What changes for you:** a dropout is no longer shown in red for the rest of the gig; it is red for 10 seconds and amber for a minute. Check the Diagnostics totals or the log after the set.
+
+**To test on the rig:** unplug the Duo: the pill shows NO AUDIO in red. Plug it back: the pill should go green (or amber for a minute if the reconnection caused a dropout).

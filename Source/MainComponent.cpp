@@ -791,7 +791,7 @@ void MainComponent::resized()
         return;
 
     auto area = getLocalBounds().reduced (10);
-    statusStrip.setBounds (area.removeFromBottom (28));
+    statusStrip.setBounds (area.removeFromBottom (32));
     area.removeFromBottom (6);
     tabs.setBounds (area.removeFromTop (44));
     area.removeFromTop (8);
@@ -1206,10 +1206,16 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
     juce::String middle;
     auto level = StatusStrip::Level::Ok;
 
+    // The Stage tab's health pill: a word and a colour (0 ok, 1 look at this, 2 problem now).
+    juce::String health = "OK";
+    int healthLevel = 0;
+
     if (deviceLost)
     {
         middle = "Audio device lost: reconnecting to " + intendedDeviceName() + "...";
         level = StatusStrip::Level::Problem;
+        health = "NO AUDIO";
+        healthLevel = 2;
     }
     else if (auto* dev = deviceManager.getCurrentAudioDevice())
     {
@@ -1227,8 +1233,32 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
                  + "   late " + juce::String ((juce::int64) engine.lateCallbacks.load())
                  + "   xruns " + (xruns < 0 ? juce::String ("n/r") : juce::String (xruns));
 
-        if (engine.overruns.load() > 0 || xruns > 0)
+        // The colour follows what happened recently, not totals since start (README section 49): one dropout in
+        // the soundcheck no longer leaves the strip red for the whole gig. Red for 10 s after a dropout (an
+        // overrun, a late callback or a driver xrun), amber for the next 50 s. The totals stay in Diagnostics.
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto ov = engine.overruns.load(), late = engine.lateCallbacks.load();
+        const int xr = juce::jmax (0, xruns);
+        if (ov > healthOverruns || late > healthLate || xr > healthXruns)
+            lastDropoutMs = now | 1u;   // never 0, which means "none yet"
+        healthOverruns = ov;   // also follows the counts back to 0 after Reset stats or a device restart
+        healthLate = late;
+        healthXruns = xr;
+
+        const int since = lastDropoutMs != 0 ? (int) ((now - lastDropoutMs) / 1000) : -1;
+        if (since >= 0 && since < 10)
+        {
             level = StatusStrip::Level::Problem;
+            health = "DROPOUT";
+            healthLevel = 2;
+        }
+        else if (since >= 0 && since < 60)
+        {
+            level = StatusStrip::Level::Warning;
+            middle = "Dropout " + juce::String (since) + " s ago   " + middle;
+            health = "DROPOUT " + juce::String (since) + " s";
+            healthLevel = 1;
+        }
         else if (meanPct > 60.0)
             level = StatusStrip::Level::Warning;
     }
@@ -1236,6 +1266,8 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
     {
         middle = "No audio device";
         level = StatusStrip::Level::Problem;
+        health = "NO AUDIO";
+        healthLevel = 2;
     }
 
     // The latest warning, else the latest MIDI message.
@@ -1255,13 +1287,31 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
         right = warning;
         if (level == StatusStrip::Level::Ok)
             level = StatusStrip::Level::Warning;
+        if (healthLevel == 0)
+        {
+            health = "WARNING";
+            healthLevel = 1;
+        }
     }
+
+    // A lost footswitch controller is a problem now, not just a warning (README section 47).
+    for (const auto& w : wantedMidi)
+        if (w.lost)
+        {
+            level = StatusStrip::Level::Problem;
+            if (healthLevel < 2)
+            {
+                health = "MIDI LOST";
+                healthLevel = 2;
+            }
+        }
     else if (lastMidiLine.isNotEmpty() && (juce::Time::getCurrentTime() - lastMidiTime).inSeconds() < 5.0)
     {
         right = "MIDI: " + lastMidiLine;
     }
 
     statusStrip.set (left, middle, right, level);
+    stageView.setHealth (health, healthLevel);
 }
 
 // The Play tab's top row shows the current setlist's entries if there is one, and the scenes otherwise.
