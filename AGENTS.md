@@ -19,6 +19,13 @@ RigBench is a custom live guitar rig host for one player's stage rig: C++20, JUC
 ## Tools
 Scripts live under `tools/` (see `tools/README.md`): `gen_poppunk_library.py` generates the song library, `validate_library.py` must be run after every generation, `syntax_check.sh` checks C++ against JUCE, `test.cpp`/`t2.cpp`/`t3.cpp` are graph harnesses, `t4.cpp` tests library file handling, `t5.cpp` the debounce and event log, `t6.cpp` the pitch detector, tuner smoothing and EQ glide, `t7.cpp` the preset connection rule and the preset cache, and `ci_check.sh` runs all of it (it is the CI validation stage).
 
+## Agent team (since 2026-11-30)
+Role definitions live in `.claude/agents/` (Claude Code picks them up as subagents):
+- `ux-designer`: reviews the screens and writes a UX and graphics proposal; does not change code.
+- `principal-developer`: audits gig readiness (real-time safety, failure and recovery, performance, data safety) and writes a hardening proposal; does not change code.
+- `tech-lead`: merges the proposals into `docs/proposals/plan-<date>.md`, carries out the plan on a feature branch with a commit per step, verifies with `tools/ci_check.sh`, pushes, and reports. No pull request unless the owner asks.
+Proposals and plans are kept in `docs/proposals/`.
+
 ## Working rules
 1. **Be honest about what is verified.** Say "syntax-checked, not run" or "tested by the owner". Never claim audio behaviour you cannot hear (tone, clicks, latency).
 2. **Real-time safety first.** Nothing on the audio thread may allocate, lock a blocking mutex, do file I/O or throw. Slow work (model/IR/plugin loads) happens on the Rig control thread, then swaps in under a fade. Outputs are faded around swaps; every output has a limiter and hard clip. Keep it that way.
