@@ -123,7 +123,7 @@ private:
     void logChanges();
     juce::String loggedScene, loggedPreset, loggedStatus, loggedDevice;
     int loggedEntry = -2, loggedXruns = 0;
-    uint64_t loggedOverruns = 0;
+    uint64_t loggedOverruns = 0, loggedLate = 0;
 
     // ---- Startup on the last setlist entry --------------------------------------------------------------
     struct StartupEntry { juce::String scene, preset; int index = -1; bool resumedPart = false; };

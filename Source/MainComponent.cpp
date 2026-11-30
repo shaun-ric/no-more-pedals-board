@@ -1221,8 +1221,11 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
         const double peakPct = 100.0 * (double) engine.maxNs.load() / deadlineNs;
         const int xruns = dev->getXRunCount();
 
+        // A driver that cannot report xruns gives -1: say "n/r" (not reported) rather than a reassuring 0.
         middle = "CPU " + juce::String (meanPct, 0) + "% (peak " + juce::String (peakPct, 0) + "%)   "
-                 + juce::String (sr / 1000.0, 1) + " kHz / " + juce::String (bs) + "   xruns " + juce::String (juce::jmax (0, xruns));
+                 + juce::String (sr / 1000.0, 1) + " kHz / " + juce::String (bs)
+                 + "   late " + juce::String ((juce::int64) engine.lateCallbacks.load())
+                 + "   xruns " + (xruns < 0 ? juce::String ("n/r") : juce::String (xruns));
 
         if (engine.overruns.load() > 0 || xruns > 0)
             level = StatusStrip::Level::Problem;
@@ -1994,6 +1997,13 @@ void MainComponent::logChanges()
     }
     loggedOverruns = overruns;
 
+    const auto late = engine.lateCallbacks.load();
+    if (late > loggedLate && dev != nullptr)
+        events.add ("Late audio callbacks: " + juce::String ((juce::int64) (late - loggedLate))
+                    + " (longest gap " + juce::String ((double) engine.maxGapNs.load() / 1.0e6, 1) + " ms, buffer "
+                    + juce::String (1000.0 * dev->getCurrentBufferSizeSamples() / juce::jmax (1.0, dev->getCurrentSampleRate()), 2) + " ms)");
+    loggedLate = late;
+
     const int xruns = dev != nullptr ? juce::jmax (0, dev->getXRunCount()) : 0;
     if (xruns > loggedXruns)
         events.add ("Driver dropouts: " + juce::String (xruns - loggedXruns) + " (total " + juce::String (xruns) + ")");
@@ -2189,7 +2199,9 @@ void MainComponent::timerCallback()
 
     s << "Callback CPU : mean " << juce::String (meanPct, 1) << "%  peak " << juce::String (peakPct, 1)
       << "%  (of the " << juce::String (bufferMs, 2) << " ms buffer deadline)\n";
-    s << "Overruns     : " << (juce::int64) overruns << "   Driver xruns: " << (xruns < 0 ? juce::String ("n/a") : juce::String (xruns)) << "\n";
+    s << "Overruns     : " << (juce::int64) overruns << "   Driver xruns: " << (xruns < 0 ? juce::String ("not reported by this driver") : juce::String (xruns)) << "\n";
+    s << "Late callbks : " << (juce::int64) engine.lateCallbacks.load() << "   (gap over 1.5 buffers; longest gap "
+      << juce::String ((double) engine.maxGapNs.load() / 1.0e6, 2) << " ms)\n";
     // Where the time goes: each node's share of the buffer deadline, the costliest first.
     {
         struct Line { juce::String name; double mean, peak; };
@@ -2223,11 +2235,11 @@ void MainComponent::timerCallback()
     s << "Elapsed      : " << (juce::Time::getCurrentTime() - statsStart).getDescription() << "\n\n";
 
     const bool cpuOk = meanPct < 60.0;
-    const bool dropsOk = overruns == 0 && xruns <= 0;
+    const bool dropsOk = overruns == 0 && xruns <= 0 && engine.lateCallbacks.load() == 0;
     const bool latOk = loops > 0 && loopAvgMs <= 10.0;
     s << "Proposed targets:\n";
     s << "  mean CPU < 60%      : " << (cpuOk ? "OK" : "FAIL") << "\n";
-    s << "  no overruns/xruns   : " << (dropsOk ? "OK" : "FAIL") << "\n";
+    s << "  no dropouts         : " << (dropsOk ? "OK" : "FAIL") << "\n";
     s << "  round trip <= 10 ms : " << (loops == 0 ? "not measured yet" : (latOk ? "OK" : "FAIL")) << "\n";
 
     statsBox.setText (s, false);

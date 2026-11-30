@@ -547,3 +547,11 @@ Before, if the MIDI Captain or the FCB1010 was unplugged (or its USB connection 
 - A controller you switch off on the Setup tab is no longer watched.
 
 **To test on the rig (important before the gig):** unplug the MIDI Captain for 10 seconds: the warning shows. Plug it back and press Next: it works within about 2 seconds and the warning clears. Do the same once more after switching the input on in the same session (without restarting). If a switch does nothing after replugging, that is a failure: note it and restart the app.
+
+## 48. Dropout counters that cannot be blind
+
+- **Late callbacks.** The app now also measures the time between one audio callback and the next. If it is more than one and a half buffer lengths, it counts a **late callback** and remembers the longest gap. This catches dropouts that happen outside RigBench's own processing (USB scheduling, the driver, Windows), which the existing "late audio blocks" count cannot see. The status strip shows `late N`, Diagnostics shows the count and the longest gap, and the event log gets a line ("Late audio callbacks: 2 (longest gap 6.1 ms, buffer 2.67 ms)"). The first callback after the device starts is not counted.
+- **Driver xruns "not reported".** Some ASIO drivers cannot report dropouts; JUCE then gives -1, which used to show as `xruns 0`. The status strip now shows `xruns n/r` and Diagnostics "not reported by this driver", so a 0 really means 0. Whether the M-Audio driver reports them is not known yet.
+- The Diagnostics "Proposed targets" check now reads "no dropouts" and includes late callbacks.
+
+**To test on the rig:** during the 60-minute soak, late callbacks should stay at 0. Note whether xruns show `n/r`. If late callbacks appear when you minimise or restore the window or open Task Manager, the cause is Windows, not the rig's processing: please send the log.

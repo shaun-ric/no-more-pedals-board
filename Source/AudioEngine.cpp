@@ -18,6 +18,7 @@ void AudioEngine::audioDeviceAboutToStart (juce::AudioIODevice* device)
 
     loopCounter = 0;
     sinceFire = -1;
+    lastCallbackTicks = 0;   // the first callback after a (re)start is not late
     resetStats();
 }
 
@@ -26,6 +27,8 @@ void AudioEngine::resetStats()
     rig.graph().resetTimings();
     blocks = 0;
     overruns = 0;
+    lateCallbacks = 0;
+    maxGapNs = 0;
     sumNs = 0;
     maxNs = 0;
     loopLast = 0;
@@ -48,6 +51,17 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputCha
             juce::FloatVectorOperations::clear (outputChannelData[c], numSamples);
 
     const double sr = sampleRate.load();
+
+    // Time since the previous callback (two atomics, no locks).
+    if (lastCallbackTicks != 0 && sr > 0.0)
+    {
+        const auto gapNs = (uint64_t) (juce::Time::highResolutionTicksToSeconds (startTicks - lastCallbackTicks) * 1.0e9);
+        if (gapNs > maxGapNs.load (std::memory_order_relaxed))
+            maxGapNs.store (gapNs, std::memory_order_relaxed);
+        if ((double) gapNs > 1.5e9 * (double) numSamples / sr)
+            lateCallbacks.fetch_add (1, std::memory_order_relaxed);
+    }
+    lastCallbackTicks = startTicks;
 
     if (numSamples <= bufferCapacity && sr > 0.0)
     {
