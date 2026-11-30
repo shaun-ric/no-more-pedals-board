@@ -85,6 +85,16 @@ public:
 
     void resetTiming() noexcept { timeSum = 0; timeCount = 0; timeMax = 0; }
 
+    // Invalid audio (README section 43). The graph calls reportFault() on the audio thread when this node's
+    // output held a NaN, an infinity or an absurdly loud sample; the graph has already cleared that block. The
+    // node then resets itself at the start of its next block (onFault()). The count is read by the UI.
+    void reportFault() noexcept
+    {
+        faultCount_.fetch_add (1, std::memory_order_relaxed);
+        resetPending.store (true, std::memory_order_relaxed);
+    }
+    juce::uint32 faultCount() const noexcept { return faultCount_.load (std::memory_order_relaxed); }
+
     // Nodes that take notes (VST3 instruments). The graph hands them the block's MIDI before run().
     virtual bool acceptsMidi() const { return false; }
     // `rigChannel` is the rig's MIDI channel (1-16), for nodes that listen to it by default.
@@ -122,6 +132,9 @@ public:
     void run (juce::AudioBuffer<float>& buffer, int numSamples)
     {
         const bool isActive = active_->on();
+
+        if (resetPending.exchange (false, std::memory_order_relaxed))
+            onFault();
 
         if (! initialised)
         {
@@ -195,6 +208,9 @@ protected:
     virtual void process (juce::AudioBuffer<float>& buffer, int numSamples) = 0;
     virtual void processInactive (juce::AudioBuffer<float>&, int) {}   // default: pass through
     virtual void onActivate() {}                                       // reset tails and state
+    // After invalid output (audio thread, start of the next block). By default the node resets as when it is
+    // switched on. A node that cannot reset on the audio thread overrides this and asks for help elsewhere.
+    virtual void onFault() { onActivate(); }
 
     ParamRegistry& params() noexcept { return registry; }
     const juce::MidiBuffer* midiIn = nullptr;   // audio thread: this block's notes, if acceptsMidi()
@@ -230,4 +246,6 @@ private:
     juce::AudioBuffer<float> dry;
     std::atomic<juce::int64> timeSum { 0 }, timeMax { 0 };
     std::atomic<juce::int64> timeCount { 0 };
+    std::atomic<juce::uint32> faultCount_ { 0 };
+    std::atomic<bool> resetPending { false };
 };

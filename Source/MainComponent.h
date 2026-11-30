@@ -94,6 +94,20 @@ private:
     // Every current warning: the rig's own, plus switched-on amps that have no capture loaded.
     juce::String currentWarnings();
 
+    // ---- Invalid audio (README section 43) ----------------------------------------------------------------
+    // The graph silences a node's block that held NaN/inf and resets the node; this reports it, and reloads a
+    // NAM capture that keeps faulting (NAM cannot be reset on the audio thread).
+    struct FaultWatch
+    {
+        const Node* node = nullptr;   // a node with the same ID in a new scene is a different node
+        juce::uint32 seen = 0, unlogged = 0;
+        int busyTicks = 0;
+        juce::uint32 lastFaultMs = 0, lastLogMs = 0, lastReloadMs = 0;
+        bool shown = false;
+    };
+    std::map<std::string, FaultWatch> faultWatch;
+    void checkFaults();
+
     // ---- Event log: only changes are written (README section 33) ---------------------------------------
     void logChanges();
     juce::String loggedScene, loggedPreset, loggedStatus, loggedDevice;

@@ -1,4 +1,5 @@
 #include "Graph.h"
+#include "SampleGuard.h"
 
 #include <algorithm>
 #include <map>
@@ -433,6 +434,19 @@ void Graph::process (const float* const* in, int numIn, float* const* out, int n
         const auto started = juce::Time::getHighResolutionTicks();
         node.run (buf, numSamples);
         node.addTiming (juce::Time::getHighResolutionTicks() - started);
+
+        // A NaN, an infinity or an absurd level never leaves a node (README section 43): the block is cleared
+        // and the node resets itself at its next block. Downstream nodes, delay lines and the output limiters
+        // therefore only ever see valid audio.
+        bool good = true;
+        for (int c = 0; c < buf.getNumChannels(); ++c)
+            good = sampleguard::allGood (buf.getReadPointer (c), numSamples) && good;
+
+        if (! good)
+        {
+            buf.clear (0, numSamples);
+            node.reportFault();
+        }
     }
 
     for (const int k : plan->outputs)

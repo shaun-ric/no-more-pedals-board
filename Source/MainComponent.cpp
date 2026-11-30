@@ -3,6 +3,7 @@
 #include "Nodes/VstNode.h"
 
 #include <cmath>
+#include <set>
 
 #include "Nodes/AmpNodes.h"
 #include "Nodes/IoNodes.h"
@@ -1662,6 +1663,93 @@ void MainComponent::tunerTick()
     }
 }
 
+// Invalid audio (README section 43). Called by the UI timer. The audio thread has already silenced the bad block
+// and reset the node; this tells the player and the event log, and reloads a NAM capture that is still producing
+// invalid audio a tick later (a WaveNet capture recovers by itself within about 85 ms; an LSTM capture never does).
+void MainComponent::checkFaults()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    std::set<std::string> present;
+
+    for (const auto& node : rig.graph().nodes())
+    {
+        const std::string& id = node->id();
+        present.insert (id);
+
+        juce::uint32 count = node->faultCount();
+        if (auto* out = dynamic_cast<OutputNode*> (node.get()))
+            count += out->guardTrips.load();
+
+        auto& w = faultWatch[id];
+        if (w.node != node.get())
+        {
+            w = FaultWatch();
+            w.node = node.get();
+            w.seen = count;   // counted before we watched it (or by an older node): not news
+            continue;
+        }
+
+        const juce::String name = node->displayName();
+        const std::string key = "fault:" + id;
+
+        if (count != w.seen)
+        {
+            w.unlogged += count - w.seen;
+            w.seen = count;
+            w.lastFaultMs = now;
+            ++w.busyTicks;
+
+            // A fixed text: the event log already writes a line whenever the warnings change.
+            rig.setProblem (key, name + " produced invalid audio (NaN/inf); it was muted and reset");
+            w.shown = true;
+
+            // One line at the first fault, then at most one every 10 s, so a node that keeps failing cannot flood the log.
+            if (w.lastLogMs == 0 || now - w.lastLogMs >= 10000)
+            {
+                events.add ("Invalid audio (NaN/inf) from " + name + ": " + juce::String ((int) w.unlogged)
+                            + " block(s) silenced, node reset");
+                w.unlogged = 0;
+                w.lastLogMs = now;
+            }
+
+            if (auto* amp = dynamic_cast<NamAmpNode*> (node.get()))
+                if (w.busyTicks >= 2 && (w.lastReloadMs == 0 || now - w.lastReloadMs >= 5000) && amp->filePath().isNotEmpty())
+                {
+                    Command c;
+                    c.type = Command::Type::LoadFile;
+                    c.target = id;
+                    c.file = juce::File (amp->filePath());
+                    c.value = 1.0f;   // force: rebuild the model even though the same file is loaded
+                    rig.submit (std::move (c));
+                    w.lastReloadMs = now;
+                    events.add ("Reloading the capture of " + name + " to clear invalid audio");
+                }
+        }
+        else
+        {
+            w.busyTicks = 0;
+
+            if (w.shown && now - w.lastFaultMs >= 60000)
+            {
+                w.shown = false;
+                rig.setProblem (key, {});
+                events.add (name + ": no invalid audio for 60 s, warning cleared");
+            }
+        }
+    }
+
+    for (auto it = faultWatch.begin(); it != faultWatch.end();)
+    {
+        if (present.count (it->first) == 0)
+        {
+            rig.setProblem ("fault:" + it->first, {});
+            it = faultWatch.erase (it);
+        }
+        else
+            ++it;
+    }
+}
+
 // Writes what changed since the last tick to the event log: the device, the scene, scene preset and song,
 // warnings, late audio blocks and driver dropouts. Called by the UI timer, four times a second.
 void MainComponent::logChanges()
@@ -1793,6 +1881,8 @@ void MainComponent::timerCallback()
                 midiRouter.ensureDefaults (sceneManager.printableMapFile());
         }
     }
+
+    checkFaults();
 
     const auto fresh = midiRouter.takeLog();
     updateStatusStrip (fresh);
