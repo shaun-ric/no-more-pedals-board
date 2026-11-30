@@ -258,7 +258,7 @@ bool SceneManager::createScene (const juce::String& name, int pc, juce::String& 
     const juce::File file = library.sceneFile (id);
     file.getParentDirectory().createDirectory();
 
-    if (! file.replaceWithText (juce::JSON::toString (root)))
+    if (! Library::safeWrite (file, juce::JSON::toString (root), true))
     {
         error = "The scene file could not be written.";
         return false;

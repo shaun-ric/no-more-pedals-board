@@ -516,3 +516,13 @@ The check costs one integer comparison per sample per node. Nothing else changes
 Nothing restarts the app by itself yet (see the questions in `docs/proposals/plan-2026-11-30.md`).
 
 **To test on the rig:** end `RigBench.exe` in Task Manager, start it again: the warning shows and the log has the line. Close it normally and start it again: no warning.
+
+## 45. Saves that survive a full disk, with a backup
+
+**The bug (confirmed by a test on Linux).** Every save used JUCE's `replaceWithText`, which does not check whether the data was written. On a full disk a good file was replaced by a cut-off one, and the app believed the save had worked. `settings.json` is saved at every song change, so a full disk (or, probably, a power cut just after a save) could leave the rig starting with no setlist, on the wrong tab, at master 0 dB.
+
+**Now** every save (settings, MIDI map, scenes, node presets, scene presets, setlists) writes a temporary file first, makes sure it is on the disk and complete, and only then replaces the old file. If anything fails, the old file stays as it was and the save reports failure ("Could not save settings.json (disk full?)" on the status strip for settings).
+
+**Backups.** Before `settings.json`, `midi-map.json`, a setlist or a scene file is replaced, the previous good version is kept next to it as `<name>.bak` (for example `settings.json.bak`). If `settings.json` or `midi-map.json` cannot be read at startup (damaged), the app uses the `.bak` and says so on the status strip and in the event log. For a damaged scene or setlist, rename its `.bak` by hand. The `.bak` files are new in `Documents\RigBench`; they can be deleted at any time.
+
+**To test on the rig:** change a master fader and a song, close and reopen: everything as you left it, and `settings.json.bak` exists. Power-cut safety is likely better but has not been tested.

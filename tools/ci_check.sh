@@ -78,6 +78,10 @@ expect t8 "scan: clean 1 crashed 0 empty 1 clean-then-crash 0 crash-then-clean 1
 expect t9 "nan: stuck 0 finite 1 faults 1 resets 1 resumed 1" "inf: stuck 0 finite 1 faults 1 resets 1 resumed 1" \
           "huge: stuck 0 finite 1 faults 1 resets 1 resumed 1" "output alone: trips 1 finite 1 stuck 0" \
           "guard: zero 0 1e4 0 over 1 -inf 1 nan 1 denormal 0 neg 0"
+# Safe saving: a full disk (a 4 KB file-size limit) leaves the old file intact and reports failure; a damaged file
+# falls back to its .bak, and a damaged file never replaces a good backup (README section 45).
+expect t11 "full disk: first 1 returned 0 original-intact 1 temp-gone 1" "backup: saved 1 bak-is-previous 1" \
+           "damaged: used-backup 1 entry 3" "after repair: bak-kept 1 used-backup 0 entry 4"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

@@ -96,13 +96,17 @@ bool MidiRouter::loadOrCreate (const juce::File& mapFile, juce::String& notice)
 
     if (mapFile.existsAsFile())
     {
-        const juce::var root = juce::JSON::parse (mapFile);
+        bool usedBackup = false;
+        const juce::var root = Library::readJsonWithBackup (mapFile, usedBackup);
 
         if (! root.isObject())
         {
             notice = "midi-map.json is not valid JSON. Fix it or delete it, and a new one is written.";
             return false;
         }
+
+        if (usedBackup)
+            notice = "midi-map.json was damaged: it was restored from the last good copy (midi-map.json.bak).";
 
         channel = juce::jlimit (1, 16, (int) root.getProperty ("channel", juce::var (1)));
 
@@ -155,7 +159,7 @@ void MidiRouter::saveGlobal()
     o->setProperty ("channel", globalChannel.load());
     o->setProperty ("note", "Every scene has its own MIDI bindings. This file sets the channel they all use, and holds the bindings that belong to no scene: setlist next and previous, and the footswitch buttons (slots).");
     o->setProperty ("global", entries);
-    mapFile.replaceWithText (juce::JSON::toString (juce::var (o)));
+    Library::safeWrite (mapFile, juce::JSON::toString (juce::var (o)), true);
 }
 
 void MidiRouter::ensureDefaults (const juce::File& printableFile)
@@ -318,7 +322,7 @@ void MidiRouter::ensureDefaults (const juce::File& printableFile)
              << (b.isNote ? "Note " : "CC   ") << juce::String (b.number).paddedLeft (' ', 3) << "   " << b.text << "\n";
 
     printableFile.getParentDirectory().createDirectory();
-    printableFile.replaceWithText (text);
+    Library::safeWrite (printableFile, text);
 }
 
 void MidiRouter::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)

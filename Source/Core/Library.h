@@ -127,6 +127,18 @@ public:
     // True if the file exists and holds a JSON object.
     static bool isJsonObjectFile (const juce::File& file);
 
+    // Safe saving (README section 45). Writes a temporary file next to `file`, flushes it to disk, checks that
+    // every byte arrived, and only then replaces `file` with it. With `keepBackup`, the file being replaced is
+    // first copied to "<name>.bak" if it is valid JSON. Returns false (and leaves `file` as it was) if anything
+    // failed, a full disk for example. juce::File::replaceWithText ignored a failed write, replaced a good file
+    // with a truncated one and still reported success.
+    static bool safeWrite (const juce::File& file, const juce::String& text, bool keepBackup = false);
+    static juce::File backupOf (const juce::File& file) { return file.getSiblingFile (file.getFileName() + ".bak"); }
+
+    // Reads a JSON file; if it exists but is not valid JSON (damaged), reads "<name>.bak" instead and sets
+    // `usedBackup`. Returns a void var if neither can be read.
+    static juce::var readJsonWithBackup (const juce::File& file, bool& usedBackup);
+
     // True if two stored file references ("lib:NAM/amp.nam" or a full path) name the same file. Case and
     // the direction of the slashes are ignored, as Windows ignores them.
     static bool sameFileRef (const juce::String& a, const juce::String& b);

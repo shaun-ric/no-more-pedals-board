@@ -121,6 +121,11 @@ MainComponent::MainComponent()
     {
         if (! midiRouter.loadOrCreate (logFolder().getChildFile ("midi-map.json"), midiNotice) && midiNotice.isNotEmpty())
             midiNotice = "MIDI map: " + midiNotice;
+        else if (midiNotice.isNotEmpty())
+        {
+            events.add (midiNotice);   // restored from the backup (README section 45)
+            rig.addNotice (midiNotice);
+        }
 
         midiRouter.setEventLog (&events);
         // Changing song or part leaves the tuner, so a forgotten tuner never leaves a song silent.
@@ -1421,7 +1426,15 @@ void MainComponent::updateStage()
 void MainComponent::loadSettings()
 {
     const juce::File file = logFolder().getChildFile ("settings.json");
-    const juce::var v = juce::JSON::parse (file);
+    bool usedBackup = false;
+    const juce::var v = Library::readJsonWithBackup (file, usedBackup);
+
+    if (usedBackup)
+    {
+        const juce::String text = "settings.json was damaged: the last good copy (settings.json.bak) was used";
+        events.add (text);
+        rig.addNotice (text);
+    }
 
     if (v.isObject())
     {
@@ -1467,7 +1480,8 @@ void MainComponent::loadSettings()
 MainComponent::StartupEntry MainComponent::readStartupEntry() const
 {
     StartupEntry e;
-    const juce::var v = juce::JSON::parse (logFolder().getChildFile ("settings.json"));
+    bool usedBackup = false;
+    const juce::var v = Library::readJsonWithBackup (logFolder().getChildFile ("settings.json"), usedBackup);
     if (! v.isObject())
         return e;
 
@@ -1560,8 +1574,9 @@ void MainComponent::saveSettings()
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
 
-    logFolder().createDirectory();
-    logFolder().getChildFile ("settings.json").replaceWithText (juce::JSON::toString (juce::var (o)));
+    // Safe save with a backup (README section 45): a full disk leaves the last good file in place.
+    const bool saved = Library::safeWrite (logFolder().getChildFile ("settings.json"), juce::JSON::toString (juce::var (o)), true);
+    rig.setProblem ("save:settings", saved ? juce::String() : juce::String ("Could not save settings.json (disk full?)"));
 }
 
 void MainComponent::appendLogLine (const juce::String& line)
