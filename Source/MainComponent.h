@@ -115,11 +115,17 @@ private:
     uint64_t loggedOverruns = 0;
 
     // ---- Startup on the last setlist entry --------------------------------------------------------------
-    struct StartupEntry { juce::String scene, preset; int index = -1; };
+    struct StartupEntry { juce::String scene, preset; int index = -1; bool resumedPart = false; };
     StartupEntry readStartupEntry() const;
     bool previousSessionCrashed = false;   // the last session's log has no "RigBench closed" (README section 44)
     int savedEntry = -1;              // the setlist entry last playing, remembered in settings.json
     juce::String savedEntrySetlist;   // which setlist that entry belongs to
+    // The part (scene preset) playing in that entry, used only after a crash (README section 46). Saved at most
+    // every 2 s, so a burst of part changes writes settings.json once.
+    juce::String savedEntryPreset;
+    int savedEntryPresetFor = -1;     // the entry it was playing in
+    bool resumeDirty = false;
+    juce::uint32 lastResumeSaveMs = 0;
 
     Library library { juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RigBench") };
     EventLog events { library.rootFolder().getChildFile ("logs") };

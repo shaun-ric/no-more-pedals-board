@@ -116,6 +116,8 @@ MainComponent::MainComponent()
     // The setlist entry that was playing when the app last closed: its scene is selected first, so the
     // rig comes up ready for that song instead of loading the default scene and then the song.
     const StartupEntry startup = readStartupEntry();
+    if (startup.resumedPart)
+        events.add ("Resuming the part that was playing before the unclean exit: " + startup.preset);
 
     if (buildError.isEmpty())
     {
@@ -1471,6 +1473,8 @@ void MainComponent::loadSettings()
         slotCount = juce::jlimit (1, SlotsPanel::maxSlots, (int) v.getProperty ("slots", juce::var (8)));
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
+        savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
+        savedEntryPresetFor = (int) v.getProperty ("entryPresetFor", juce::var (-1));
     }
 
     setlistPanel.setSlotCount (slotCount);
@@ -1498,6 +1502,20 @@ MainComponent::StartupEntry MainComponent::readStartupEntry() const
     e.scene = s.entries[(size_t) index].scene;
     e.preset = s.entries[(size_t) index].preset;
     e.index = index;
+
+    // After a crash, hang or power cut (and only then), come back on the part that was playing rather than the
+    // song's first part, if it was recorded for this entry and its scene still has it (README section 46).
+    if (previousSessionCrashed && (int) v.getProperty ("entryPresetFor", juce::var (-1)) == index)
+    {
+        const juce::String part = v.getProperty ("entryPreset", juce::var()).toString();
+        if (part.isNotEmpty())
+            for (const auto& p : library.listScenePresets (e.scene))
+                if (p.id == part)
+                {
+                    e.preset = part;
+                    e.resumedPart = true;
+                }
+    }
     return e;
 }
 
@@ -1573,6 +1591,10 @@ void MainComponent::saveSettings()
     o->setProperty ("slots", slotCount);
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
+    o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
+    o->setProperty ("entryPresetFor", savedEntryPresetFor);
+    resumeDirty = false;
+    lastResumeSaveMs = juce::Time::getMillisecondCounter();
 
     // Safe save with a backup (README section 45): a full disk leaves the last good file in place.
     const bool saved = Library::safeWrite (logFolder().getChildFile ("settings.json"), juce::JSON::toString (juce::var (o)), true);
@@ -1822,7 +1844,16 @@ void MainComponent::logChanges()
     {
         loggedPreset = preset;
         if (preset.isNotEmpty())
+        {
             events.add ("Scene preset: " + preset);
+
+            if (setlists.playingIndex() >= 0)
+            {
+                savedEntryPreset = preset;
+                savedEntryPresetFor = setlists.playingIndex();
+                resumeDirty = true;
+            }
+        }
     }
 
     const int playing = setlists.playingIndex();
@@ -1847,6 +1878,11 @@ void MainComponent::logChanges()
             saveSettings();
         }
     }
+
+    // The part playing, for coming back to it after a crash: at most one write every 2 s (a song change above
+    // has usually just written it already).
+    if (resumeDirty && juce::Time::getMillisecondCounter() - lastResumeSaveMs >= 2000)
+        saveSettings();
 
     const juce::String status = currentWarnings();
     if (status != loggedStatus)

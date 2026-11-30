@@ -526,3 +526,13 @@ Nothing restarts the app by itself yet (see the questions in `docs/proposals/pla
 **Backups.** Before `settings.json`, `midi-map.json`, a setlist or a scene file is replaced, the previous good version is kept next to it as `<name>.bak` (for example `settings.json.bak`). If `settings.json` or `midi-map.json` cannot be read at startup (damaged), the app uses the `.bak` and says so on the status strip and in the event log. For a damaged scene or setlist, rename its `.bak` by hand. The `.bak` files are new in `Documents\RigBench`; they can be deleted at any time.
 
 **To test on the rig:** change a master fader and a song, close and reopen: everything as you left it, and `settings.json.bak` exists. Power-cut safety is likely better but has not been tested.
+
+## 46. After a crash, the rig comes back on the part you were playing
+
+Before, a restart always came back on the song that was playing, but on its **first** part: a crash in the chorus restarted in the verse sound.
+
+Now `settings.json` also remembers the part (scene preset) playing in the current song (`entryPreset`, `entryPresetFor`; saved at most every 2 seconds). It is used **only when the last session ended without closing** (a crash, a hang ended in Task Manager, or a power cut; see section 44): the rig then starts on that song and that part, and the event log says "Resuming the part that was playing before the unclean exit". If that part no longer exists in the song's scene, it starts on the song's first part as before.
+
+**A normal start is unchanged:** after closing the app normally, it comes back on the last song's first part.
+
+**To test on the rig:** play a song, switch to its chorus, end `RigBench.exe` in Task Manager and start it again: same song, chorus sound. Then close it normally and start it again: same song, first part.
