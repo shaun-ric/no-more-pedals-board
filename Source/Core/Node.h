@@ -90,6 +90,14 @@ public:
     // `rigChannel` is the rig's MIDI channel (1-16), for nodes that listen to it by default.
     void setMidiIn (const juce::MidiBuffer* m, int rigChannel = 1) noexcept { midiIn = m; midiRigChannel = rigChannel; }
 
+    // MIDI that reaches this node through its connections: what the nodes feeding it made this block (a
+    // guitar-to-MIDI plugin such as Jam Origin MIDI Guitar feeding an instrument). Set by the graph before
+    // run(), audio thread. Played as it comes, on its own channels (README section 50).
+    void setConnectedMidi (const juce::MidiBuffer* m) noexcept { connectedMidi = m; }
+
+    // MIDI this node made in this block's run(), for the nodes it feeds, or nullptr. Audio thread.
+    const juce::MidiBuffer* midiOut() const noexcept { return producedMidi; }
+
     virtual int latencySamples() const { return 0; }          // the graph delays parallel paths to match (read when the graph is committed)
     virtual bool isInput() const { return false; }
     virtual bool isOutput() const { return false; }
@@ -121,6 +129,7 @@ public:
     // Audio thread.
     void run (juce::AudioBuffer<float>& buffer, int numSamples)
     {
+        producedMidi = nullptr;   // only what process() makes in this block is passed on
         const bool isActive = active_->on();
 
         if (! initialised)
@@ -199,6 +208,8 @@ protected:
     ParamRegistry& params() noexcept { return registry; }
     const juce::MidiBuffer* midiIn = nullptr;   // audio thread: this block's notes, if acceptsMidi()
     int midiRigChannel = 1;                     // audio thread: the rig's MIDI channel this block
+    const juce::MidiBuffer* connectedMidi = nullptr;   // audio thread: MIDI from the nodes feeding this one
+    const juce::MidiBuffer* producedMidi = nullptr;    // audio thread: set by process() when it made MIDI
 
     Param* addNumber (const char* shortName, const juce::String& display, float min, float max,
                       float def, float step, const juce::String& unit = {}, bool persist = false)

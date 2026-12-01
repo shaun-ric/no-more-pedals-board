@@ -495,3 +495,15 @@ Each Cab IR node was using about 6.5% of the buffer deadline on average (Diagnos
 - **An instrument can listen to its own MIDI channel.** A VST3 instrument node has a new setting, **Listens to MIDI channel**, on the Edit tab. At 0 it shows **The rig's channel** and plays the notes on the rig's MIDI channel, as before (the default, so existing scenes behave the same). Set 1 to 16 to play only that channel's notes, for example two instruments in one scene played from different channels. Notes on any channel now reach the instruments (unless that note or controller is bound to a setting, which always wins), and each instrument takes only its own channel. The setting is saved with the scene, like an interface channel, not in presets.
 - **The master output faders are linear in dB and follow the pointer.** The middle of the fader is -30 dB (it was about -18 dB, with more travel near the top). Touching the track moves the fader there, and dragging keeps it under your finger. This replaces section 39's "touching the track does not move it": a stray touch on the strips on stage will now change the volume, so minimise them during a gig if that is a risk. Double-tap still returns a fader to 0 dB.
 - **A new scene is a blank page.** **New scene...** on the Edit tab now makes a scene with no nodes, no connections and no MIDI bindings, instead of a copy of the scene you were on. Use **Add node...** to build it.
+
+## 50. A plugin's MIDI reaches the instrument it is connected to
+
+A plugin that turns guitar into MIDI, such as Jam Origin MIDI Guitar 3, can now play a VST3 instrument through the connection in the scene: connect the plugin's node to the instrument's node (as with audio) and the notes it makes go straight to the instrument. No virtual MIDI port is needed.
+
+- Before, a connection carried audio only and the plugin's notes were thrown away, so the instrument never heard them whatever the channel settings. The workaround was to send them out through a virtual MIDI port (PaintAudio MIDI) and back into RigBench's MIDI input; that still works.
+- The notes keep their own MIDI channel and timing. The instrument's **Listens to MIDI channel** setting does not filter them: it only applies to notes from MIDI controllers.
+- They only go through a connection that is on, and only while the plugin's node is on, so a scene preset can switch them on and off like any connection.
+- **Use one route, not both.** If Jam still sends to the PaintAudio port as well, the instrument hears each note twice (once through the connection, once through the MIDI input, if it listens on that channel). Turn Jam's MIDI output port off, or set the instrument to listen to a channel Jam does not send on.
+- Notes from a connection are never taken by a footswitch binding, unlike notes arriving at the MIDI input.
+
+If the instrument stays silent, check in Jam's settings that its plugin MIDI output is enabled (the plugin has to hand its notes to the host, not only to a MIDI port).
