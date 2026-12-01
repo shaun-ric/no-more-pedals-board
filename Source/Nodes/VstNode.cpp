@@ -391,7 +391,18 @@ void VstNode::process (juce::AudioBuffer<float>& buffer, int numSamples)
             L.midi.addEvent (bytes, meta.numBytes, 0);
         }
     }
+
+    // MIDI from a plugin connected into this instrument (Jam Origin MIDI Guitar, say), as it comes: its own
+    // channels and timing, and not filtered by the channel setting above, which is for the MIDI controllers.
+    if (instrument && connectedMidi != nullptr && ! connectedMidi->isEmpty())
+        L.midi.addEvents (*connectedMidi, 0, numSamples, 0);
+
     L.plugin->processBlock (view, L.midi);
+
+    // An effect plugin that makes MIDI (a guitar-to-MIDI converter) leaves it in the buffer: pass it on to the
+    // instruments this node feeds. Instruments' leftovers are not passed on.
+    if (! instrument && L.plugin->producesMidi() && ! L.midi.isEmpty())
+        producedMidi = &L.midi;
 
     if (L.numOut <= 0)
         return;

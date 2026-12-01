@@ -115,4 +115,5 @@ private:
     std::atomic<int> compLatency { 0 };
     std::atomic<NoteBus*> noteBus { nullptr };
     juce::MidiBuffer blockMidi;
+    juce::MidiBuffer connectedMidiScratch;   // per instrument, the MIDI its connections bring this block
 };

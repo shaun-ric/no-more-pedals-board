@@ -92,6 +92,9 @@ expect t12 "touch: tap 4 shown 4 slide-off -1 shown-after-slide -1 back-on 105 s
           "layout: round-trip 1 old-slots 1 none 1 bad 1 max 4x5 one-row 1,2,3,4,5" \
           "tags: match 1 strip 1 warn 'Guitar change: HB' same '' untagged '' off '' longest 1 none 1 saved-empty 1 round-trip 1 missing 1 colours 1"  \
           "pending: waits 1 arrives 1 times-out 1 1 once 1 shown-5s 1 1 late 1 replaced 1 nothing 1 wrap 1"
+# MIDI made by a plugin (Jam Origin MIDI Guitar) reaches the instrument it feeds, once, with its channel and timing,
+# and not through a connection that is off or from a node that is off.
+expect t13 "connected: notes 1 channel 4 position 10" "edge off: notes 0" "source off: notes 0"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

@@ -688,3 +688,14 @@ There is no second program and no watchdog: both are Windows features. On other 
 **Honest status:** the Windows part could not be compiled here (the checks run on Linux). It was syntax-checked only against a stand-in for the JUCE and Windows declarations, with a Windows compiler target; the real check is the Windows build. Whether Windows shows a "RigBench stopped working" box before restarting depends on Windows' error reporting settings; it should restart either way.
 
 **To test on the rig:** switch it on. Sign out of Windows and in again: RigBench starts (on the Stage tab at your last song). Ending RigBench in Task Manager is **not** a crash, so Windows will not restart it then; the restart can only be seen after a real crash or hang that happens more than a minute after start (note in the event log whether "Started again by Windows" appears if one ever happens). Switch it off and sign out and in: RigBench does not start. Failure looks like RigBench not starting at login with the switch on, or an entry in Startup apps after the switch is off.
+## 50. A plugin's MIDI reaches the instrument it is connected to
+
+A plugin that turns guitar into MIDI, such as Jam Origin MIDI Guitar 3, can now play a VST3 instrument through the connection in the scene: connect the plugin's node to the instrument's node (as with audio) and the notes it makes go straight to the instrument. No virtual MIDI port is needed.
+
+- Before, a connection carried audio only and the plugin's notes were thrown away, so the instrument never heard them whatever the channel settings. The workaround was to send them out through a virtual MIDI port (PaintAudio MIDI) and back into RigBench's MIDI input; that still works.
+- The notes keep their own MIDI channel and timing. The instrument's **Listens to MIDI channel** setting does not filter them: it only applies to notes from MIDI controllers.
+- They only go through a connection that is on, and only while the plugin's node is on, so a scene preset can switch them on and off like any connection.
+- **Use one route, not both.** If Jam still sends to the PaintAudio port as well, the instrument hears each note twice (once through the connection, once through the MIDI input, if it listens on that channel). Turn Jam's MIDI output port off, or set the instrument to listen to a channel Jam does not send on.
+- Notes from a connection are never taken by a footswitch binding, unlike notes arriving at the MIDI input.
+
+If the instrument stays silent, check in Jam's settings that its plugin MIDI output is enabled (the plugin has to hand its notes to the host, not only to a MIDI port).
