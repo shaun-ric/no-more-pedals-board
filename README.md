@@ -507,3 +507,14 @@ A plugin that turns guitar into MIDI, such as Jam Origin MIDI Guitar 3, can now 
 - Notes from a connection are never taken by a footswitch binding, unlike notes arriving at the MIDI input.
 
 If the instrument stays silent, check in Jam's settings that its plugin MIDI output is enabled (the plugin has to hand its notes to the host, not only to a MIDI port).
+
+## 51. No stuck notes from the instruments, and an All notes off footswitch
+
+A note that never stops happens when an instrument hears a note-on but never the matching note-off. RigBench had several ways to lose a note-off; they are closed now:
+- **An instrument switched off while a note was held** (by a part change or a footswitch). The note-off arrived while it was off and never reached the plugin; switching it back on only reset the plugin, which not every plugin takes as "stop all notes". Now each instrument keeps track of the notes it is sounding, and when it is switched off it sends a note-off for each one, lifts the sustain pedal and sends All Notes Off, so the release fades out with the node.
+- **Its listening channel changed while a note was held** (README section 42): the old channel's note-off no longer got through. The held notes are now released when the channel changes.
+- **A block in which the plugin could not run** (for a moment while it is swapped or its window reads it): that block's MIDI was thrown away. It is now kept and given to the plugin in the next block, 2.7 ms later.
+
+**All notes off footswitch.** On the Setup tab, next to Tuner footswitch: click **MIDI** beside **All notes off footswitch** and press a switch. Pressing it makes every instrument in the scene stop all its notes and lift its sustain pedal, on all 16 channels. It is written to the event log. Nothing is bound until you learn it.
+
+A note can still stick if the note-off never reaches RigBench at all: for example Jam Origin losing track of a string, or a MIDI cable or virtual port dropping a message. That is what the footswitch is for.

@@ -24,13 +24,13 @@ bool MidiRouter::isSlotTarget (const std::string& id)
 
 bool MidiRouter::isGlobalTarget (const std::string& id)
 {
-    return id.rfind ("setlist:", 0) == 0 || isSlotTarget (id) || id == "tuner";
+    return id.rfind ("setlist:", 0) == 0 || isSlotTarget (id) || id == "tuner" || id == "allnotesoff";
 }
 
 bool MidiRouter::isKnownTarget (const std::string& target) const
 {
     if (target == "scenepreset" || target.rfind ("scenepreset:", 0) == 0 || target == "setlist:next" || target == "setlist:prev"
-        || target == "tuner")
+        || target == "tuner" || target == "allnotesoff")
         return true;
 
     if (isSlotTarget (target))
@@ -49,6 +49,9 @@ juce::String MidiRouter::describe (const Binding& b) const
 
     if (b.param == "tuner")
         return "Tuner on/off, outputs muted while on  (any value above 0)";
+
+    if (b.param == "allnotesoff")
+        return "All notes off: stops every instrument's notes  (any value above 0)";
 
     if (b.param == "setlist:next")
         return "Setlist: next entry  (any value above 0)";
@@ -522,6 +525,22 @@ void MidiRouter::dispatch (bool isNote, int channel, int number, int value, cons
     for (const size_t index : it->second)
     {
         const Binding& b = t->bindings[index];
+
+        // The all-notes-off switch (a global binding): every instrument stops its notes at its next block.
+        // Asked for straight from the MIDI thread (an atomic flag per node), not via the message thread.
+        if (b.param == "allnotesoff")
+        {
+            if (value <= 0)
+                continue;
+
+            if (isRepeatPress (b, monitorText)) { acted = true; continue; }
+            logEvent ("Footswitch: " + b.text);
+            if (onAllNotesOff)
+                onAllNotesOff();
+            addLog (monitorText + "  ->  " + b.text);
+            acted = true;
+            continue;
+        }
 
         // The tuner switch (a global binding). A value of 0 is ignored.
         if (b.param == "tuner")

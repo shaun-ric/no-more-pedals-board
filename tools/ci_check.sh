@@ -71,8 +71,10 @@ expect t6 "pitch: found 9 of 9, worst error under 1.5 cents 1" "notes: E2 A2 +12
 expect t7 "parallel: 1 1 1 0" "series: 1 1 1" "known: 1 1 0" "listed-off: 0 1" "two-new: 1 0" "cache: found 1 fields 1" \
           "cache: held 1 reread 1" "cache: own-write 1 deleted 1 by-slot-gone 1" "cache: scene preset 1 by-slot 1 missing 1"
 # MIDI made by a plugin (Jam Origin MIDI Guitar) reaches the instrument it feeds, once, with its channel and timing,
-# and not through a connection that is off or from a node that is off.
-expect t8 "connected: notes 1 channel 4 position 10" "edge off: notes 0" "source off: notes 0"
+# and not through a connection that is off or from a node that is off. Held-note tracking releases exactly the
+# notes still sounding (no stuck notes, README section 51).
+expect t8 "connected: notes 1 channel 4 position 10" "edge off: notes 0" "source off: notes 0" \
+          "held: before 2 offs 2 right 1 pedal-ups 2 all-off 2 after 0 any 0" "panic: all-off channels 16" "cc123 clears: 1"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

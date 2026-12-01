@@ -116,6 +116,7 @@ MainComponent::MainComponent()
         midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); setlists.step (delta); };
         midiRouter.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
         midiRouter.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
+        midiRouter.onAllNotesOff = [this] { stopAllNotes(); };
         sceneManager.start (startup.scene, startup.preset);
 
         deviceManager.addMidiInputDeviceCallback ({}, &midiRouter);
@@ -377,6 +378,16 @@ MainComponent::MainComponent()
     };
     tunerClear.onClick = [this] { midiRouter.clearSceneBinding ("tuner"); };
 
+    notesOffLabel.setText ("All notes off footswitch", juce::dontSendNotification);
+    notesOffLearn.onClick = [this]
+    {
+        if (midiRouter.learningParam() == "allnotesoff")
+            midiRouter.cancelLearn();
+        else
+            midiRouter.startLearn ("allnotesoff", false);
+    };
+    notesOffClear.onClick = [this] { midiRouter.clearSceneBinding ("allnotesoff"); };
+
     presetMuteToggle.onClick = [this]
     {
         if (auto* p = rig.params().find ("rig/presetMute"))
@@ -387,6 +398,9 @@ MainComponent::MainComponent()
     addChildComponent (tunerLabel);
     addChildComponent (tunerLearn);
     addChildComponent (tunerClear);
+    addChildComponent (notesOffLabel);
+    addChildComponent (notesOffLearn);
+    addChildComponent (notesOffClear);
     addChildComponent (presetMuteToggle);
 
     // ---- Edit tab: graph picture and toolbar ------------------------------------
@@ -566,10 +580,12 @@ void MainComponent::updateTabVisibility()
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
                                 (juce::Component*) &tunerLabel, (juce::Component*) &tunerLearn,
+                                (juce::Component*) &notesOffLabel, (juce::Component*) &notesOffLearn,
                                 (juce::Component*) &presetMuteToggle })
         c->setVisible (setup);
 
     tunerClear.setVisible (setup && midiRouter.sceneBindingText ("tuner").isNotEmpty());
+    notesOffClear.setVisible (setup && midiRouter.sceneBindingText ("allnotesoff").isNotEmpty());
 
     for (juce::Component* c : { (juce::Component*) &resetButton, (juce::Component*) &loopback,
                                 (juce::Component*) &loopInLabel, (juce::Component*) &loopOutLabel,
@@ -884,6 +900,11 @@ void MainComponent::resized()
             tunerLearn.setBounds (r3.removeFromLeft (110));
             r3.removeFromLeft (4);
             tunerClear.setBounds (r3.removeFromLeft (24));
+            r3.removeFromLeft (24);
+            notesOffLabel.setBounds (r3.removeFromLeft (190));
+            notesOffLearn.setBounds (r3.removeFromLeft (110));
+            r3.removeFromLeft (4);
+            notesOffClear.setBounds (r3.removeFromLeft (24));
             fades.removeFromTop (6);
 
             presetMuteToggle.setBounds (fades.removeFromTop (30));
@@ -1590,6 +1611,15 @@ juce::String MainComponent::currentWarnings()
 
 // ===== Tuner =============================================================================================
 
+// Every instrument in the scene stops its notes and lifts its sustain pedal at its next block (README
+// section 51). Any thread: it only sets a flag on each instrument node.
+void MainComponent::stopAllNotes()
+{
+    for (const auto& node : rig.graph().nodes())
+        if (auto* vst = dynamic_cast<VstNode*> (node.get()))
+            vst->requestAllNotesOff();
+}
+
 void MainComponent::setTuner (bool on)
 {
     if (on == engine.tunerOn.load())
@@ -1806,6 +1836,16 @@ void MainComponent::timerCallback()
         tunerLearn.setColour (juce::TextButton::buttonColourId,
                               learning ? juce::Colour (0xffc07a10) : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
         tunerClear.setVisible (currentTab() == tabSetup && bound.isNotEmpty());
+    }
+
+    // The all-notes-off switch's MIDI button on the Setup tab.
+    {
+        const bool learning = midiRouter.learningParam() == "allnotesoff";
+        const juce::String bound = midiRouter.sceneBindingText ("allnotesoff");
+        notesOffLearn.setButtonText (learning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
+        notesOffLearn.setColour (juce::TextButton::buttonColourId,
+                                 learning ? juce::Colour (0xffc07a10) : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+        notesOffClear.setVisible (currentTab() == tabSetup && bound.isNotEmpty());
     }
 
     if (fresh.size() > 0)

@@ -87,6 +87,9 @@ private:
     pitch::Smoother tunerSmoother;
     juce::Label tunerLabel;
     juce::TextButton tunerLearn { "MIDI" }, tunerClear { "x" };
+    juce::Label notesOffLabel;
+    juce::TextButton notesOffLearn { "MIDI" }, notesOffClear { "x" };
+    void stopAllNotes();
 
     // Setup tab: the fallback for part changes (README section 35).
     juce::ToggleButton presetMuteToggle { "Mute the outputs during part changes (the old behaviour: tick this if a part change clicks)" };
