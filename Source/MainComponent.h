@@ -113,6 +113,7 @@ private:
     std::vector<float> tunerWindow;   // the most recent input, oldest first
     int tunerFilled = 0;
     pitch::Smoother tunerSmoother;
+    void stopAllNotes();   // every instrument releases its notes (the All notes off footswitch)
 
     // Setup tab: the fallback for part changes (README section 35).
     juce::ToggleButton presetMuteToggle { "Mute the outputs during part changes\nThe old behaviour: turn on if a part change clicks." };

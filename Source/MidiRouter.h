@@ -61,6 +61,10 @@ public:
     // The tuner switch: "tuner" is learned like the setlist ones, is global, and is reported on the message thread.
     std::function<void()> onTuner;
 
+    // The all-notes-off switch ("allnotesoff", global, learned on the Setup tab). Called on the MIDI thread:
+    // it must only set flags (README section 51).
+    std::function<void()> onAllNotesOff;
+
     static bool isSlotTarget (const std::string& id);
     static bool isGlobalTarget (const std::string& id);   // setlist:..., slot:... and tuner
 

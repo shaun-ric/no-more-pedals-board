@@ -278,6 +278,7 @@ public:
     {
         setInterceptsMouseClicks (false, true);
         add ("Tuner", "Mutes the outputs", "tuner");
+        add ("All notes off", "Stops stuck notes", "allnotesoff");
         add ("Next song", {}, "setlist:next");
         add ("Previous song", {}, "setlist:prev");
 

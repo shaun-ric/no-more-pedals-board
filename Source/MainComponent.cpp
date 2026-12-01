@@ -147,6 +147,7 @@ MainComponent::MainComponent()
         midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); stepSong (delta); };
         midiRouter.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
         midiRouter.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
+        midiRouter.onAllNotesOff = [this] { stopAllNotes(); };
         sceneManager.start (startup.scene, startup.preset);
 
         deviceManager.addMidiInputDeviceCallback ({}, &midiRouter);
@@ -1933,6 +1934,15 @@ juce::String MainComponent::currentWarnings()
 
 // ===== Tuner =============================================================================================
 
+// Every instrument in the scene stops its notes and lifts its sustain pedal at its next block (README
+// section 51). Any thread: it only sets a flag on each instrument node.
+void MainComponent::stopAllNotes()
+{
+    for (const auto& node : rig.graph().nodes())
+        if (auto* vst = dynamic_cast<VstNode*> (node.get()))
+            vst->requestAllNotesOff();
+}
+
 void MainComponent::setTuner (bool on)
 {
     if (on == engine.tunerOn.load())
@@ -2351,6 +2361,7 @@ void MainComponent::timerCallback()
     // The MIDI learn buttons on the Setup tab.
     footswitchCard.refresh();
     rigSwitchesCard.refresh();
+
 
     if (fresh.size() > 0)
     {
