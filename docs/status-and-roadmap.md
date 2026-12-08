@@ -15,6 +15,19 @@ Master output volume per output, outside scenes: Stage channel strips (minimisab
 ## Built 2026-11-29 on branch feature/vsti-channel-faders-blank-scene, not yet confirmed on the rig (README section 42)
 Instrument MIDI channel setting, linear-in-dB master faders that follow the pointer, blank new scenes.
 
+## Built 2026-12-08 on branch feature/gig-readiness (session 2), not yet confirmed on the rig
+- README 53: Stage touches act only on down-and-up on the same target, pressed look.
+- README 54: Theme.h and a RigBench LookAndFeel; Stage redrawn to the mockups (bottom row 60%, part names shortened, output strips with a dB scale).
+- README 55: footswitch layout (rows, columns, larger row, labels, per-button MIDI learn) on Setup; Setup tab in cards.
+- README 56: guitar tags from settings (badges on Stage and Setlist, guitar-change warning).
+- README 57: pending state on part buttons and the song box (3 s timeout, "Not loaded" 5 s, event log).
+- README 58: tuner display redrawn to the mockup (no behaviour change; "In tune" within 3 cents).
+- README 59: no automatic MIDI CC addresses; learned scene bindings marked "learned": true; older unmarked entries kept (owner to decide).
+- README 60: Play tab hidden behind Setup > Display > Show the Play tab (off by default).
+- README 61: opt-in start at login (HKCU Run) and restart after a crash (RegisterApplicationRestart); Windows branch NOT compiled here.
+
+Next for this branch: Setlist restyle (`setlist.png`), Edit icons (`edit.png`), All notes off switch, Loading for Setlist/PC song changes; see the plan's "Session 2 result". Open question: the older unmarked MIDI entries (README 59).
+
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.
 - Possible transient on re-enabling a capture (amp has no `onActivate` reset). More exposed since part changes stopped muting the outputs (README section 35).

@@ -62,6 +62,10 @@ public:
 
     // Statistics (written by the audio thread, read by the GUI)
     std::atomic<uint64_t> blocks { 0 }, overruns { 0 }, sumNs { 0 }, maxNs { 0 };
+    // Late callbacks (README section 48): the gap since the previous callback was more than 1.5 buffer periods.
+    // Catches dropouts that happen outside the callback's own run time (USB scheduling, driver or system delays),
+    // which `overruns` cannot see, and which the driver's xrun count misses when the driver does not report them.
+    std::atomic<uint64_t> lateCallbacks { 0 }, maxGapNs { 0 };
     std::atomic<int> loopLast { 0 }, loopMin { INT_MAX }, loopMax { 0 }, loopCount { 0 };
     std::atomic<int64_t> loopSum { 0 };
 
@@ -71,6 +75,7 @@ private:
     Rig& rig;
     std::atomic<double> sampleRate { 0.0 };
     int bufferCapacity = 0;
+    juce::int64 lastCallbackTicks = 0;   // audio thread only; 0 = no callback yet since the device started
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> safety;
 

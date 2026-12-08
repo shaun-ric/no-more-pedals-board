@@ -70,6 +70,33 @@ expect t6 "pitch: found 9 of 9, worst error under 1.5 cents 1" "notes: E2 A2 +12
 # in series), and the presets held in memory.
 expect t7 "parallel: 1 1 1 0" "series: 1 1 1" "known: 1 1 0" "listed-off: 0 1" "two-new: 1 0" "cache: found 1 fields 1" \
           "cache: held 1 reread 1" "cache: own-write 1 deleted 1 by-slot-gone 1" "cache: scene preset 1 by-slot 1 missing 1"
+# Crash record: a session with no "RigBench closed" line is found, also across two daily log files (README section 44).
+expect t8 "scan: clean 1 crashed 0 empty 1 clean-then-crash 0 crash-then-clean 1" \
+          "files: none 1 midnight-crash 0 midnight-clean 1 unclosed 0 closed 1"
+# Invalid audio (NaN, inf, absurd levels) never latches an output: the faulty node is silenced and reset, the output
+# limiter never sees it, and the guitar is back on the next block (README section 43).
+expect t9 "nan: stuck 0 finite 1 faults 1 resets 1 resumed 1" "inf: stuck 0 finite 1 faults 1 resets 1 resumed 1" \
+          "huge: stuck 0 finite 1 faults 1 resets 1 resumed 1" "output alone: trips 1 finite 1 stuck 0" \
+          "guard: zero 0 1e4 0 over 1 -inf 1 nan 1 denormal 0 neg 0"
+# Safe saving: a full disk (a 4 KB file-size limit) leaves the old file intact and reports failure; a damaged file
+# falls back to its .bak, and a damaged file never replaces a good backup (README section 45).
+expect t11 "full disk: first 1 returned 0 original-intact 1 temp-gone 1" "backup: saved 1 bak-is-previous 1" \
+           "damaged: used-backup 1 entry 3" "after repair: bak-kept 1 used-backup 0 entry 4"
+# The Stage tab without a screen: a touch acts only when it goes down and up on the same target (README section 53);
+# the footswitch grid matches the mockup at 1600 x 1000, and part names lose their "<song> - " prefix (README section 54);
+# the footswitch layout survives settings.json, and an old "slots" count still works (README section 55); guitar tags
+# come from settings, match only at the end of a name, and an empty list draws and warns nothing (README section 56);
+# a part change shows as loading until it arrives, then "not loaded" after 3 s for 5 s (README section 57).
+expect t12 "touch: tap 4 shown 4 slide-off -1 shown-after-slide -1 back-on 105 slide-on -1 cancelled -1 down-after 0" \
+          "grid: mockup 1 even 1 top 1 one-row 1 partial 1 over 8 shape 2x4 1x3 2x5" "names: 1 1 1 1 1 1 1" \
+          "layout: round-trip 1 old-slots 1 none 1 bad 1 max 4x5 one-row 1,2,3,4,5" \
+          "tags: match 1 strip 1 warn 'Guitar change: HB' same '' untagged '' off '' longest 1 none 1 saved-empty 1 round-trip 1 missing 1 colours 1"  \
+          "pending: waits 1 arrives 1 times-out 1 1 once 1 shown-5s 1 1 late 1 replaced 1 nothing 1 wrap 1"
+# MIDI made by a plugin (Jam Origin MIDI Guitar) reaches the instrument it feeds, once, with its channel and timing,
+# and not through a connection that is off or from a node that is off. Held-note tracking releases exactly the
+# notes still sounding (no stuck notes, README section 51).
+expect t13 "connected: notes 1 channel 4 position 10" "edge off: notes 0" "source off: notes 0" \
+          "held: before 2 offs 2 right 1 pedal-ups 2 all-off 2 after 0 any 0" "panic: all-off channels 16" "cc123 clears: 1"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

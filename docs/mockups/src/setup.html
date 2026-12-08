@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<!-- RigBench Setup tab mockup, 1600x1000. Three columns of section cards inside the same content area as
+     today (window reduced by 10, tab bar 44, status strip 32). Values are illustrative. Self-contained. -->
+<html><head><meta charset="utf-8"><title>RigBench Setup</title>
+<style>
+:root{
+  --bg:#101214; --surface:#1B1E22; --raised:#2A2E34; --line:#3A3D42;
+  --text:#F2F2F2; --textDim:#B8BCC2; --textOff:#6A6F76;
+  --live:#D9822B; --ok:#3FD06A; --warn:#E0B030; --danger:#E05A4A; --select:#4A90D9;
+  --bound:#2A6B5A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden;background:var(--bg);
+  font-family:Verdana,"DejaVu Sans",sans-serif;color:var(--text);font-size:14px}
+.abs{position:absolute}
+.card{position:absolute;background:var(--surface);border-radius:10px;padding:14px 16px}
+.card h2{font-size:16px;font-weight:bold;margin-bottom:2px;display:flex;align-items:center;gap:8px}
+.card .sub{font-size:13px;color:var(--textDim);margin-bottom:10px;line-height:1.35}
+.row{display:flex;align-items:center;gap:8px;height:34px;margin-bottom:6px}
+.lbl{width:150px;flex:none;color:var(--text);font-size:14px}
+.lbl.w{width:190px}
+.combo{flex:1;height:30px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;
+  padding:0 10px;justify-content:space-between;color:var(--text);white-space:nowrap;overflow:hidden}
+.combo::after{content:"";width:8px;height:8px;border-right:2px solid var(--textDim);border-bottom:2px solid var(--textDim);transform:rotate(45deg) translateY(-3px);flex:none;margin-left:8px}
+.btn{height:30px;background:var(--raised);border-radius:6px;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;
+  color:var(--text);font-size:14px;white-space:nowrap;flex:none}
+.btn.bound{background:var(--bound)}
+.btn.small{width:30px;padding:0}
+.btn.danger{background:transparent;box-shadow:inset 0 0 0 1px var(--danger);color:#F0A097}
+.chk{width:18px;height:18px;border-radius:4px;border:2px solid var(--textDim);flex:none;display:flex;align-items:center;justify-content:center}
+.chk.on{background:var(--select);border-color:var(--select)}
+.chk.on::after{content:"";width:5px;height:9px;border-right:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(45deg) translate(-1px,-1px)}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--line);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:7px;background:var(--textDim)}
+.sw.on{background:var(--select)}
+.sw.on::after{left:19px;background:#fff}
+.slider{flex:1;height:30px;position:relative}
+.slider .tr{position:absolute;left:0;right:0;top:12px;height:6px;border-radius:3px;background:var(--line)}
+.slider .fill{position:absolute;left:0;top:12px;height:6px;border-radius:3px;background:var(--textDim)}
+.slider .cap{position:absolute;top:3px;width:16px;height:24px;border-radius:4px;background:var(--raised);border:1px solid #5B6066;box-shadow:0 1px 3px rgba(0,0,0,.6)}
+.val{width:74px;flex:none;height:30px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.meter{width:120px;height:12px;border-radius:3px;background:#202020;position:relative;flex:none;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.input{height:30px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;padding:0 8px;font-size:14px;white-space:nowrap;overflow:hidden}
+.mono{font-family:"DejaVu Sans Mono",Consolas,monospace;font-size:13px;line-height:1.45;color:var(--textDim);white-space:pre}
+.badge{border-radius:6px;color:#000;font-weight:bold;display:flex;align-items:center;justify-content:center}
+.hint{font-size:13px;color:var(--textDim);line-height:1.35}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const root = document.getElementById('root');
+function el(x,y,w,h,css,html,cls){
+  const d=document.createElement('div'); d.className=cls||'abs';
+  d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`+(css||'');
+  if(html!==undefined) d.innerHTML=html; root.appendChild(d); return d;
+}
+function tabs(selected){
+  const names=['Stage','Edit','Setlist','Setup','Diagnostics'];
+  el(10,10,1580,44,'background:var(--surface);border-radius:6px');
+  names.forEach((n,i)=>{const x=10+i*164,sel=n===selected;
+    el(x,10,160,44,`background:${sel?'var(--raised)':'transparent'};border-radius:6px 6px 0 0;font:bold 16px Verdana,"DejaVu Sans",sans-serif;color:${sel?'var(--text)':'var(--textDim)'};display:flex;align-items:center;justify-content:center`,n);
+    if(sel) el(x,50,160,4,'background:var(--live)');});
+}
+function status(level,l,m,r){
+  const bg=level===2?'#5A1F1F':level===1?'#5A4515':'#1F3A2A';
+  el(10,958,1580,32,`background:${bg};border-radius:5px;font-size:16px;color:rgba(255,255,255,.92);display:grid;grid-template-columns:1fr 1.7fr 1fr;align-items:center;padding:0 10px;white-space:nowrap`,
+    `<div>${l}</div><div style="text-align:center">${m}</div><div style="text-align:right">${r}</div>`);
+}
+const warnIcon=(c,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 2.5 L23 21.5 H1 Z" fill="${c}"/><rect x="10.8" y="8.5" width="2.4" height="7" rx="1" fill="#1B1E22"/><circle cx="12" cy="18.3" r="1.4" fill="#1B1E22"/></svg>`;
+const plus=`<svg width="14" height="14" viewBox="0 0 24 24" stroke="#F2F2F2" stroke-width="3" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>`;
+const fork=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B8BCC2" stroke-width="2.4" stroke-linecap="round"><path d="M7 2v7a5 5 0 0 0 10 0V2"/><path d="M12 14v8"/></svg>`;
+const swIcon=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B8BCC2" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="12" r="4.5"/></svg>`;
+const tagIcon=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#B8BCC2" stroke-width="2.2" stroke-linejoin="round"><path d="M3 3h9l9 9-9 9-9-9z"/><circle cx="8" cy="8" r="1.6" fill="#B8BCC2"/></svg>`;
+
+tabs('Setup');
+
+// ======== column 1: audio device, master output volume, switching times =================================
+const C1=10, C2=546, C3=1082, CW=508;
+
+el(C1,62,CW,430,'',`
+ <h2>Audio device</h2><div class="sub">JUCE's device selector, restyled by the LookAndFeel only. Saved on every change.</div>
+ <div class="row"><div class="lbl">Device type</div><div class="combo">ASIO</div></div>
+ <div class="row"><div class="lbl">Device</div><div class="combo">M-Audio Duo ASIO</div><div class="btn">Control panel</div></div>
+ <div class="row" style="height:auto;align-items:flex-start"><div class="lbl" style="padding-top:2px">Active outputs</div>
+   <div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center"><div class="chk on"></div>Output 1</div><div style="display:flex;gap:8px;align-items:center"><div class="chk on"></div>Output 2</div></div></div>
+ <div class="row" style="height:auto;align-items:flex-start;margin-top:8px"><div class="lbl" style="padding-top:2px">Active inputs</div>
+   <div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center"><div class="chk on"></div>Input 1</div><div style="display:flex;gap:8px;align-items:center"><div class="chk on"></div>Input 2</div></div></div>
+ <div class="row" style="margin-top:8px"><div class="lbl">Sample rate</div><div class="combo">48000 Hz</div></div>
+ <div class="row"><div class="lbl">Buffer size</div><div class="combo">128 samples (2.7 ms)</div></div>
+ <div class="row" style="height:auto;align-items:flex-start"><div class="lbl" style="padding-top:2px">MIDI inputs</div>
+   <div style="display:flex;flex-direction:column;gap:6px"><div style="display:flex;gap:8px;align-items:center"><div class="chk on"></div>MIDI Captain</div><div style="display:flex;gap:8px;align-items:center"><div class="chk"></div>M-Audio Duo MIDI</div></div></div>
+`,'card');
+
+el(C1,504,CW,170,'',`
+ <h2>Master output volume</h2><div class="sub">Kept for every scene; the same faders as the Stage strips. Linear in dB.</div>
+ <div class="row"><div class="lbl" style="width:96px">Output 1</div>
+   <div class="slider"><div class="tr"></div><div class="fill" style="width:93%"></div><div class="cap" style="left:calc(93% - 8px)"></div></div>
+   <div class="val">-4.0 dB</div><div class="meter"><i style="width:77%;background:#3FD06A"></i></div></div>
+ <div class="row"><div class="lbl" style="width:96px">Output 2</div>
+   <div class="slider"><div class="tr"></div><div class="fill" style="width:84%"></div><div class="cap" style="left:calc(84% - 8px)"></div></div>
+   <div class="val">-9.5 dB</div><div class="meter"><i style="width:68%;background:#3FD06A"></i></div></div>
+`,'card');
+
+el(C1,686,CW,266,'',`
+ <h2>Switching times</h2><div class="sub">How part changes and on/off switches fade. Global, not per scene.</div>
+ <div class="row"><div class="lbl w">Capture on/off fade</div>
+   <div class="slider"><div class="tr"></div><div class="fill" style="width:4%"></div><div class="cap" style="left:calc(4% - 8px)"></div></div><div class="val">10 ms</div></div>
+ <div class="row"><div class="lbl w">Connection on/off fade</div>
+   <div class="slider"><div class="tr"></div><div class="fill" style="width:4%"></div><div class="cap" style="left:calc(4% - 8px)"></div></div><div class="val">10 ms</div></div>
+ <div class="row" style="height:auto;align-items:flex-start;margin-top:10px"><div class="sw" style="margin-top:2px"></div>
+   <div style="line-height:1.35">Mute the outputs during part changes<div class="hint">The old behaviour: turn on if a part change clicks.</div></div></div>
+`,'card');
+
+// ======== column 2: footswitch layout (configurable grid and labels), stage footswitches ===================
+el(C2,62,CW,560,'',`
+ <h2>${swIcon}Footswitch layout</h2>
+ <div class="sub">Describe your controller once: the grid, the label printed on each switch, and its MIDI message. The Stage tab draws the buttons in this shape with these labels.</div>
+ <div class="row"><div class="lbl" style="width:70px">Rows</div><div class="combo" style="flex:none;width:70px">2</div>
+   <div class="lbl" style="width:84px;margin-left:16px">Columns</div><div class="combo" style="flex:none;width:70px">4</div>
+   <div class="hint" style="margin-left:auto">8 buttons</div></div>
+ <div class="row"><div class="lbl" style="width:170px">Larger row on Stage</div><div class="combo" style="flex:none;width:170px">Bottom row (60%)</div></div>
+ <div class="row"><div class="lbl" style="width:170px">Fill labels</div><div class="btn">1 to 8</div><div class="btn">1-4 top, A-D bottom</div></div>
+ <div id="grid" style="position:relative;height:250px;margin-top:8px"></div>
+ <div class="hint">Click a label to rename it. Click MIDI, then press the switch. Switches that only change the pedal's own bank (such as arrow switches) are left out.</div>
+`,'card');
+
+const g=document.getElementById('grid');
+const lab=['1','2','3','4','A','B','C','D'];
+const midi=['Ch1 CC20','Ch1 CC21','Ch1 CC22','Ch1 CC23','Ch1 CC24','Ch1 CC25','Ch1 CC26','Ch1 CC27'];
+for(let i=0;i<8;i++){
+  const r=Math.floor(i/4), c=i%4, w=112, gap=8, h=r===0?96:130;
+  const x=c*(w+gap), y=r===0?0:96+gap;
+  const d=document.createElement('div');
+  d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:var(--raised);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px`;
+  d.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between"><div class="input" style="width:52px;height:${r===0?32:40}px;justify-content:center;font-weight:bold;font-size:${r===0?18:22}px">${lab[i]}</div><div class="hint">btn ${i+1}</div></div>
+    <div style="margin-top:auto;display:flex;gap:4px"><div class="btn bound" style="flex:1;font-size:13px;padding:0 4px">${midi[i]}</div><div class="btn small" style="font-size:13px">x</div></div>`;
+  g.appendChild(d);
+}
+
+el(C2,634,CW,318,'',`
+ <h2>Footswitches for the whole rig</h2><div class="sub">Learned once; they work in every scene.</div>
+ <div class="row" style="height:44px"><div class="lbl w" style="display:flex;align-items:center;gap:8px">${fork}<div>Tuner<div class="hint">Mutes the outputs</div></div></div><div class="btn bound" style="width:130px">Ch1 CC28</div><div class="btn small">x</div></div>
+ <div class="row" style="height:44px"><div class="lbl w" style="padding-left:26px">All notes off<div class="hint">Stops stuck notes</div></div><div class="btn" style="width:130px;background:var(--live);color:#000;font-weight:bold">Learning...</div></div>
+ <div class="row"><div class="lbl w" style="padding-left:26px">Next song</div><div class="btn bound" style="width:130px">Ch1 CC30</div><div class="btn small">x</div></div>
+ <div class="row"><div class="lbl w" style="padding-left:26px">Previous song</div><div class="btn bound" style="width:130px">Ch1 CC29</div><div class="btn small">x</div></div>
+ <div class="hint" style="margin-top:6px">Next and Previous also stay on the Setlist tab. A button shows "Learning..." in amber while it waits for a switch.</div>
+`,'card');
+
+// ======== column 3: guitar tags, display, MIDI monitor ======================================================
+el(C3,62,CW,330,'',`
+ <h2>${tagIcon}Guitar tags</h2>
+ <div class="sub">A tag at the end of a setlist entry's name, such as "Still into You [P90]", shows as a coloured badge on Stage and in the setlist. With no tags, nothing is drawn.</div>
+ <div style="display:grid;grid-template-columns:70px 62px 100px 1fr 30px;gap:8px;align-items:center;font-size:13px;color:var(--textDim);margin-bottom:6px">
+   <div>Tag</div><div>Badge</div><div>Colour</div><div>Guitar</div><div></div></div>
+ <div style="display:grid;grid-template-columns:70px 62px 100px 1fr 30px;gap:8px;align-items:center;margin-bottom:8px">
+   <div class="input">[HB]</div><div class="badge" style="background:#8A6FD1;height:28px;font-size:16px">HB</div>
+   <div class="input" style="gap:6px"><span style="width:16px;height:16px;border-radius:3px;background:#8A6FD1;flex:none"></span>#8A6FD1</div>
+   <div class="input">Les Paul (humbuckers)</div><div class="btn small danger">x</div></div>
+ <div style="display:grid;grid-template-columns:70px 62px 100px 1fr 30px;gap:8px;align-items:center;margin-bottom:10px">
+   <div class="input">[P90]</div><div class="badge" style="background:#2FB5B0;height:28px;font-size:16px">P90</div>
+   <div class="input" style="gap:6px"><span style="width:16px;height:16px;border-radius:3px;background:#2FB5B0;flex:none"></span>#2FB5B0</div>
+   <div class="input">Tele (P-90s)</div><div class="btn small danger">x</div></div>
+ <div class="row"><div class="btn" style="gap:6px">${plus}Add tag</div></div>
+ <div class="row"><div class="sw on"></div><div>Warn on Next / Previous when the guitar changes</div></div>
+`,'card');
+
+el(C3,404,CW,110,'',`
+ <h2>Display</h2>
+ <div class="row" style="margin-top:8px"><div class="sw"></div><div>Show the Play tab<span class="hint">&nbsp;&nbsp;(hidden; nothing is deleted)</span></div></div>
+`,'card');
+
+el(C3,526,CW,426,'',`
+ <h2>MIDI monitor</h2><div class="sub">Press a switch to see what it sends.</div>
+ <div class="mono" style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;height:330px;overflow:hidden">Ch 1 CC 24 = 127   Footswitch button 5: recalls this
+                   song's scene preset
+Ch 1 CC 25 = 127   Footswitch button 6
+Ch 1 CC 28 = 127   Tuner on/off, outputs muted while on
+Ch 1 CC 28 = 127   Tuner on/off, outputs muted while on
+Ch 1 CC 30 = 127   Setlist: next entry
+Ch 1 CC 26 = 127   Footswitch button 7
+
+Learning: All notes off
+Press a switch or move a pedal now, or click
+the button again to cancel.</div>
+`,'card');
+
+status(0,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','CPU 37% (peak 57%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 0&nbsp;&nbsp;&nbsp;xruns n/r','');
+</script>
+</body></html>

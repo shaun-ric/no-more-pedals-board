@@ -32,6 +32,8 @@ struct VstNode::Loaded
     int numIn = 0, numOut = 0;
     juce::AudioBuffer<float> work;
     juce::MidiBuffer midi;
+    HeldNotes held;        // instruments: what this plugin is sounding (audio thread)
+    int lastListen = 0;    // instruments: the MIDI channel it listened to last block (0 = none yet)
 
     juce::String name;
     juce::String path;
@@ -47,6 +49,8 @@ VstNode::VstNode (const std::string& id, const juce::String& name, ParamRegistry
                   bool isInstrument)
     : Node (id, name, isInstrument ? "vsti" : "vst3", reg, startActive), instrument (isInstrument)
 {
+    pendingMidi.ensureSize (4096);
+
     // An effect lets the signal by when it is off. An instrument has nothing to pass, so it is just silent.
     passthrough = addToggle ("passthrough", "Pass audio through when off", ! isInstrument);
 
@@ -331,23 +335,90 @@ void VstNode::swapIn (std::shared_ptr<Loaded> fresh, const juce::File& file)
         juce::MessageManager::callAsync ([old]() mutable { old.reset(); });
 }
 
+// Instruments: this block's MIDI for the plugin. Notes from the MIDI inputs on the chosen channel, moved to
+// channel 1, then MIDI from connected plugins as it comes (README section 50). Each event given to the plugin
+// is tracked in `held` (null while it is only being kept for the next block).
+void VstNode::addIncomingMidi (juce::MidiBuffer& target, int listen, HeldNotes* held, int numSamples)
+{
+    const bool keeping = held == nullptr;
+    auto add = [&] (const juce::uint8* bytes, int size, int position)
+    {
+        if (keeping && pendingMidi.getNumEvents() >= 300)
+            return;   // a stall long enough to fill this is not survivable anyway; never allocate
+        target.addEvent (bytes, size, keeping ? 0 : position);
+        if (held != nullptr)
+            held->track (bytes, size);
+    };
+
+    if (midiIn != nullptr)
+    {
+        for (const auto meta : *midiIn)
+        {
+            if (meta.numBytes < 1 || meta.numBytes > 3 || (meta.data[0] & 0xf0) == 0xf0)
+                continue;
+            if ((meta.data[0] & 0x0f) + 1 != listen)
+                continue;
+
+            juce::uint8 bytes[3] = { (juce::uint8) (meta.data[0] & 0xf0), 0, 0 };
+            for (int i = 1; i < meta.numBytes; ++i)
+                bytes[i] = meta.data[i];
+            add (bytes, meta.numBytes, 0);
+        }
+    }
+
+    if (connectedMidi != nullptr)
+        for (const auto meta : *connectedMidi)
+            if (meta.samplePosition < numSamples && meta.numBytes >= 1 && meta.numBytes <= 3)
+                add (meta.data, meta.numBytes, meta.samplePosition);
+}
+
 void VstNode::process (juce::AudioBuffer<float>& buffer, int numSamples)
 {
     juce::ScopedNoDenormals noDenormals;
 
+    // The channel the instrument takes notes from: its own setting, or the rig's channel.
+    const int chosen = midiChannel != nullptr ? juce::roundToInt (midiChannel->get()) : 0;
+    const int listen = chosen >= 1 && chosen <= 16 ? chosen : midiRigChannel;
+
     const juce::SpinLock::ScopedTryLockType lock (swapLock);
-    if (! lock.isLocked() || current == nullptr)
-        return;   // nothing loaded: the signal passes through
+    if (! lock.isLocked() || current == nullptr || current->work.getNumSamples() < numSamples)
+    {
+        // Nothing loaded, or not this block: the signal passes through. An instrument keeps this block's MIDI
+        // for the next one, because a lost note-off is a note that never stops (README section 51). With no
+        // plugin loaded there is nothing to keep it for (`current` is only read while the lock is held).
+        if (instrument)
+        {
+            if (lock.isLocked() && current == nullptr)
+                pendingMidi.clear();
+            else
+                addIncomingMidi (pendingMidi, listen, nullptr, numSamples);
+        }
+        return;
+    }
 
     auto& L = *current;
-    if (L.work.getNumSamples() < numSamples)
-        return;
+    bool release = false, everyChannel = false;
 
     if (needsReset.exchange (false))
     {
-        L.plugin->reset();   // also drops notes that were left sounding when the node was switched off
+        L.plugin->reset();
+        release = true;   // note-offs that came while the node was off never reached the plugin
         if (level != nullptr)
             lastGain = juce::Decibels::decibelsToGain (level->get(), -48.0f);
+    }
+
+    if (allNotesOff.exchange (false))
+        release = everyChannel = true;
+
+    // Switched off: release the held notes now, so their release tails fade out with the node instead of
+    // ringing on inside the plugin until it is switched on again.
+    if (instrument && ! activeParam()->on() && L.held.any())
+        release = true;
+
+    if (instrument && listen != L.lastListen)
+    {
+        release = release || L.lastListen != 0;   // the old channel's note-offs will no longer get through
+        L.lastListen = listen;
     }
 
     // Settings to the plugin, only when they changed.
@@ -372,26 +443,30 @@ void VstNode::process (juce::AudioBuffer<float>& buffer, int numSamples)
 
     juce::AudioBuffer<float> view (L.work.getArrayOfWritePointers(), channels, numSamples);
     L.midi.clear();
-    if (instrument && midiIn != nullptr)
+    if (instrument)
     {
-        // Only the chosen channel's events, moved to channel 1 for the plugin.
-        const int chosen = midiChannel != nullptr ? juce::roundToInt (midiChannel->get()) : 0;
-        const int listen = chosen >= 1 && chosen <= 16 ? chosen : midiRigChannel;
+        // First stop anything that may have lost its note-off, then what a skipped block kept, then this
+        // block's notes. The MIDI controllers' notes are on the chosen channel only; MIDI from a connected
+        // plugin (Jam Origin MIDI Guitar, say) comes as it is, with its own channels and timing.
+        if (release)
+            L.held.releaseInto (L.midi, everyChannel);
 
-        for (const auto meta : *midiIn)
+        for (const auto meta : pendingMidi)
         {
-            if (meta.numBytes < 1 || meta.numBytes > 3 || (meta.data[0] & 0xf0) == 0xf0)
-                continue;
-            if ((meta.data[0] & 0x0f) + 1 != listen)
-                continue;
-
-            juce::uint8 bytes[3] = { (juce::uint8) (meta.data[0] & 0xf0), 0, 0 };
-            for (int i = 1; i < meta.numBytes; ++i)
-                bytes[i] = meta.data[i];
-            L.midi.addEvent (bytes, meta.numBytes, 0);
+            L.midi.addEvent (meta.data, meta.numBytes, 0);
+            L.held.track (meta.data, meta.numBytes);
         }
+        pendingMidi.clear();
+
+        addIncomingMidi (L.midi, listen, &L.held, numSamples);
     }
+
     L.plugin->processBlock (view, L.midi);
+
+    // An effect plugin that makes MIDI (a guitar-to-MIDI converter) leaves it in the buffer: pass it on to the
+    // instruments this node feeds. Instruments' leftovers are not passed on.
+    if (! instrument && L.plugin->producesMidi() && ! L.midi.isEmpty())
+        producedMidi = &L.midi;
 
     if (L.numOut <= 0)
         return;

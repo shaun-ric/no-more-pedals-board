@@ -119,8 +119,69 @@ bool Library::updateJsonFile (const juce::File& file, const std::function<void (
 
     edit (*root.getDynamicObject());
 
+    return safeWrite (file, juce::JSON::toString (root), true);
+}
+
+bool Library::safeWrite (const juce::File& file, const juce::String& text, bool keepBackup)
+{
     file.getParentDirectory().createDirectory();
-    return file.replaceWithText (juce::JSON::toString (root));
+
+    const juce::File temp = file.getSiblingFile (file.getFileName() + ".saving");
+    temp.deleteFile();
+
+    const size_t bytes = text.getNumBytesAsUTF8();
+    bool ok = false;
+    {
+        juce::FileOutputStream out (temp);
+        if (out.openedOk())
+        {
+            ok = out.write (text.toRawUTF8(), bytes);
+            out.flush();   // also asks the system to put the data on the disk (FlushFileBuffers on Windows)
+            ok = ok && out.getStatus().wasOk();
+        }
+    }
+
+    // A short write (a disk that filled up part way) is not always reported as an error: check the size too.
+    if (! ok || temp.getSize() != (juce::int64) bytes)
+    {
+        temp.deleteFile();
+        return false;
+    }
+
+    if (keepBackup && isJsonObjectFile (file))
+        file.copyFileTo (backupOf (file));   // best effort: the original stays where it is either way
+
+    if (! temp.replaceFileIn (file))
+    {
+        temp.deleteFile();
+        return false;
+    }
+
+    return true;
+}
+
+juce::var Library::readJsonWithBackup (const juce::File& file, bool& usedBackup)
+{
+    usedBackup = false;
+    if (! file.existsAsFile())
+        return {};
+
+    const juce::var v = juce::JSON::parse (file);
+    if (v.isObject())
+        return v;
+
+    const juce::File bak = backupOf (file);
+    if (bak.existsAsFile())
+    {
+        const juce::var b = juce::JSON::parse (bak);
+        if (b.isObject())
+        {
+            usedBackup = true;
+            return b;
+        }
+    }
+
+    return v;
 }
 
 bool Library::isJsonObjectFile (const juce::File& file)
@@ -250,7 +311,7 @@ bool Library::writeNodePreset (const NodePreset& preset) const
 
     const auto folder = nodePresetFolder (preset.nodeType);
     folder.createDirectory();
-    const bool ok = folder.getChildFile (preset.id + presetSuffix).replaceWithText (juce::JSON::toString (juce::var (o)));
+    const bool ok = safeWrite (folder.getChildFile (preset.id + presetSuffix), juce::JSON::toString (juce::var (o)));
 
     ++revision;
     return ok;
@@ -540,7 +601,7 @@ bool Library::writeScenePreset (const juce::String& sceneId, const ScenePreset& 
 
     const auto folder = scenePresetFolder (sceneId);
     folder.createDirectory();
-    const bool ok = folder.getChildFile (preset.id + presetSuffix).replaceWithText (juce::JSON::toString (juce::var (obj)));
+    const bool ok = safeWrite (folder.getChildFile (preset.id + presetSuffix), juce::JSON::toString (juce::var (obj)));
 
     ++revision;
     return ok;
@@ -667,7 +728,7 @@ bool Library::writeSetlist (const Setlist& setlist) const
 
     const juce::File f = root.getChildFile ("setlists").getChildFile (setlist.id + setlistSuffix);
     f.getParentDirectory().createDirectory();
-    const bool ok = f.replaceWithText (juce::JSON::toString (juce::var (o)));
+    const bool ok = safeWrite (f, juce::JSON::toString (juce::var (o)), true);
     ++revision;
     return ok;
 }

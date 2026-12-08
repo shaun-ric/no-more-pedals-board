@@ -3,6 +3,7 @@
 #include "Nodes/VstNode.h"
 
 #include <cmath>
+#include <set>
 
 #include "Nodes/AmpNodes.h"
 #include "Nodes/IoNodes.h"
@@ -23,7 +24,20 @@ namespace
 
 MainComponent::MainComponent()
 {
+    // Did the last session end with "RigBench closed"? Read before this session writes its own first line.
+    previousSessionCrashed = ! events.previousSessionEndedCleanly();
+
     events.add ("RigBench " + juce::JUCEApplication::getInstance()->getApplicationVersion() + " started");
+    EventLog::installCrashHandler (&events);   // README section 44
+
+    if (autostart::wasRestartedByWindows())
+        events.add ("Started again by Windows after a crash or hang (README section 61)");
+
+    if (previousSessionCrashed)
+    {
+        events.add ("Previous session ended without closing (crash, hang or power loss)");
+        rig.setProblem ("crash", "The last session ended without closing (crash, hang or power loss): see the event log");
+    }
     events.flush();
 
     // ---- The rig: its graph starts empty and is built from the current scene ------
@@ -54,12 +68,22 @@ MainComponent::MainComponent()
 
     deviceManager.addChangeListener (this);   // device changes made on the Setup tab are saved straight away
 
+    // The MIDI inputs to keep an eye on (README section 47): those saved as enabled, even if unplugged now.
+    if (saved != nullptr)
+        for (auto* c : saved->getChildWithTagNameIterator ("MIDIINPUT"))
+            wantedMidi.push_back ({ c->getStringAttribute ("name"), c->getStringAttribute ("identifier"), false });
+
+    midiListConnection = juce::MidiDeviceListConnection::make ([this] { midiListChanged = true; });
+
     if (buildError.isEmpty())
         deviceManager.addAudioCallback (&engine);
 
     selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, 2, 0, 2,
                                                                      true, false, false, false);
-    addAndMakeVisible (*selector);
+    // On the Setup tab, in the Audio device card; it scrolls if the card is shorter than it needs.
+    selectorViewport.setViewedComponent (selector.get(), false);
+    selectorViewport.setScrollBarsShown (true, false);
+    addChildComponent (selectorViewport);
 
     // ---- Generic controls and meters: built whenever the graph changes -----------
     viewport.setScrollBarsShown (true, false);
@@ -105,17 +129,25 @@ MainComponent::MainComponent()
     // The setlist entry that was playing when the app last closed: its scene is selected first, so the
     // rig comes up ready for that song instead of loading the default scene and then the song.
     const StartupEntry startup = readStartupEntry();
+    if (startup.resumedPart)
+        events.add ("Resuming the part that was playing before the unclean exit: " + startup.preset);
 
     if (buildError.isEmpty())
     {
         if (! midiRouter.loadOrCreate (logFolder().getChildFile ("midi-map.json"), midiNotice) && midiNotice.isNotEmpty())
             midiNotice = "MIDI map: " + midiNotice;
+        else if (midiNotice.isNotEmpty())
+        {
+            events.add (midiNotice);   // restored from the backup (README section 45)
+            rig.addNotice (midiNotice);
+        }
 
         midiRouter.setEventLog (&events);
         // Changing song or part leaves the tuner, so a forgotten tuner never leaves a song silent.
-        midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); setlists.step (delta); };
+        midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); stepSong (delta); };
         midiRouter.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
         midiRouter.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
+        midiRouter.onAllNotesOff = [this] { stopAllNotes(); };
         sceneManager.start (startup.scene, startup.preset);
 
         deviceManager.addMidiInputDeviceCallback ({}, &midiRouter);
@@ -276,15 +308,36 @@ MainComponent::MainComponent()
     addAndMakeVisible (midiBox);
 
     // ---- Tabs and the playing view --------------------------------------------
-    for (auto name : { "Play", "Stage", "Edit", "Setlist", "Setup", "Diagnostics" })
-        tabs.addTab (name, juce::Colour (0xff23262a), -1);
-
+    // The Play tab is left out unless "Show the Play tab" is on (README section 60); settings are read below.
     tabs.setMinimumTabScaleFactor (1.0);
-    tabs.setTabBackgroundColour (0, juce::Colour (0xff2b6a3d));
+    rebuildTabs();
     addAndMakeVisible (tabs);
     // On stage the app opens on the Stage tab, at the song it was on. Without a setlist it opens on Edit.
-    tabs.setCurrentTabIndex (startup.index >= 0 ? tabStage : tabEdit, false);
+    showTab (startup.index >= 0 ? tabStage : tabEdit, false);
     tabs.addChangeListener (this);
+
+    showPlayToggle.onClick = [this]
+    {
+        showPlayTab = showPlayToggle.getToggleState();
+        rebuildTabs();
+        saveSettings();
+    };
+    addChildComponent (showPlayToggle);
+
+    autoStartToggle.onClick = [this]
+    {
+        autoStart = autoStartToggle.getToggleState();
+        applyAutoStart (true);
+        saveSettings();
+    };
+    if (! autostart::supported())
+    {
+        autoStartToggle.setButtonText ("Start with Windows and restart after a crash (Windows only)");
+        autoStartToggle.setEnabled (false);
+    }
+    addChildComponent (autoStartToggle);
+    addChildComponent (displayCard);
+    displayCard.toBack();
 
     playView.onSelectScene = [this] (const juce::String& id)
     {
@@ -304,7 +357,7 @@ MainComponent::MainComponent()
 
     addChildComponent (playView);
 
-    stageView.onStep = [this] (int delta) { setTuner (false); setlists.step (delta); };
+    stageView.onStep = [this] (int delta) { setTuner (false); stepSong (delta); };
     stageView.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
     stageView.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
     tunerTimer.onTick = [this] { tunerTick(); };
@@ -330,7 +383,6 @@ MainComponent::MainComponent()
 
     // ---- Setlist tab ------------------------------------------------------------
     setlistPanel.onSetlistChanged = [this] { saveSettings(); reportSetlistProblems(); };
-    setlistPanel.onSlotCountChanged = [this] (int n) { applySlotCount (n); };
     addChildComponent (setlistPanel);
 
     addAndMakeVisible (statusStrip);
@@ -367,16 +419,6 @@ MainComponent::MainComponent()
     addChildComponent (connectionFadeLabel);
 
     // ---- Setup tab: the tuner's footswitch, and the fallback for part changes -----------------------
-    tunerLabel.setText ("Tuner footswitch", juce::dontSendNotification);
-    tunerLearn.onClick = [this]
-    {
-        if (midiRouter.learningParam() == "tuner")
-            midiRouter.cancelLearn();
-        else
-            midiRouter.startLearn ("tuner", false);
-    };
-    tunerClear.onClick = [this] { midiRouter.clearSceneBinding ("tuner"); };
-
     presetMuteToggle.onClick = [this]
     {
         if (auto* p = rig.params().find ("rig/presetMute"))
@@ -384,10 +426,25 @@ MainComponent::MainComponent()
         saveSettings();
     };
 
-    addChildComponent (tunerLabel);
-    addChildComponent (tunerLearn);
-    addChildComponent (tunerClear);
     addChildComponent (presetMuteToggle);
+
+    // ---- Setup tab: the footswitch layout and the rig's own switches (README section 55) -----------------------
+    footswitchCard.onChanged = [this] (const stage::FootswitchLayout& f) { applyFootswitchLayout (f); };
+    addChildComponent (footswitchCard);
+    addChildComponent (rigSwitchesCard);
+    guitarTagsCard.onChanged = [this] (const stage::GuitarTags& t)
+    {
+        guitarTags = t;
+        setlistPanel.setGuitarTags (guitarTags);
+        saveSettings();
+        updateStage();
+    };
+    addChildComponent (guitarTagsCard);
+    for (auto* card : { &audioCard, &volumeCard, &timesCard, &monitorCard })
+    {
+        addChildComponent (*card);
+        card->toBack();   // behind the controls placed on it
+    }
 
     // ---- Edit tab: graph picture and toolbar ------------------------------------
     graphView.onSelect = [this] (const GraphSelection&)
@@ -511,7 +568,7 @@ MainComponent::MainComponent()
     statsStart = juce::Time::getCurrentTime();
     updateTabVisibility();
     startTimerHz (4);
-    setSize (1400, 1000);
+    setSize (1600, 1000);   // the owner's screen (README section 54); the window is maximised on stage
 }
 
 MainComponent::~MainComponent()
@@ -522,6 +579,7 @@ MainComponent::~MainComponent()
     pluginWindows.clear();
     tabs.removeChangeListener (this);
     deviceManager.removeChangeListener (this);
+    midiListConnection.reset();
     deviceManager.removeMidiInputDeviceCallback ({}, &midiRouter);
     deviceManager.removeAudioCallback (&engine);
     midiRouter.setEventLog (nullptr);
@@ -531,10 +589,61 @@ MainComponent::~MainComponent()
 
     events.add ("RigBench closed");
     events.flush();
+    EventLog::installCrashHandler (nullptr);
+}
+
+// Start at login and restart after a crash (README section 61). `fromSwitch`: the player just turned it on or off
+// (logged); otherwise it is the start-up refresh of an "on" setting (logged only if it fails).
+void MainComponent::applyAutoStart (bool fromSwitch)
+{
+    const bool ok = autostart::apply (autoStart);
+    if (fromSwitch)
+        events.add (juce::String (autoStart ? "Start with Windows and restart after a crash: on" : "Start with Windows and restart after a crash: off")
+                    + (ok ? "" : " (could not be set)"));
+    else if (! ok)
+        events.add ("Start with Windows / restart after a crash could not be set");
+    rig.setProblem ("autostart", ok || ! autostart::supported() ? juce::String()
+                                                                : juce::String ("Start with Windows / restart after a crash could not be set (see the event log)"));
+}
+
+void MainComponent::showTab (int tab, bool notify)
+{
+    for (size_t i = 0; i < shownTabs.size(); ++i)
+        if (shownTabs[i] == tab)
+            tabs.setCurrentTabIndex ((int) i, notify);
+}
+
+// The tab bar: Stage, Edit, Setlist, Setup, Diagnostics, with Play first only when it is switched on. The tab on
+// screen stays on screen (the Stage tab if it was Play and Play is now hidden).
+void MainComponent::rebuildTabs()
+{
+    const int before = shownTabs.empty() ? (int) tabStage : currentTab();
+
+    std::vector<int> wanted;
+    if (showPlayTab)
+        wanted.push_back (tabPlay);
+    for (int t : { (int) tabStage, (int) tabEdit, (int) tabSetlist, (int) tabSetup, (int) tabDiagnostics })
+        wanted.push_back (t);
+
+    if (wanted == shownTabs)
+        return;
+
+    static const char* const names[] = { "Play", "Stage", "Edit", "Setlist", "Setup", "Diagnostics" };
+    shownTabs = wanted;
+    tabs.clearTabs();
+    for (int t : shownTabs)
+        tabs.addTab (names[t], theme::surface, -1);
+
+    showTab (before == tabPlay && ! showPlayTab ? (int) tabStage : before, false);
+    if (getWidth() > 0)   // not while the constructor is still building things
+        updateTabVisibility();
 }
 
 void MainComponent::updateTabVisibility()
 {
+    if (selector == nullptr)
+        return;   // still being built
+
     const int t = currentTab();
     const bool play = t == tabPlay, stage = t == tabStage, edit = t == tabEdit, setlistTab = t == tabSetlist,
                setup = t == tabSetup, diag = t == tabDiagnostics;
@@ -561,15 +670,18 @@ void MainComponent::updateTabVisibility()
 
     setlistPanel.setVisible (setlistTab);
 
-    selector->setVisible (setup);
+    selectorViewport.setVisible (setup);
     midiBox.setVisible (setup);
+    for (juce::Component* c : { (juce::Component*) &audioCard, (juce::Component*) &volumeCard, (juce::Component*) &timesCard,
+                                (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard,
+                                (juce::Component*) &guitarTagsCard, (juce::Component*) &displayCard, (juce::Component*) &showPlayToggle,
+                                (juce::Component*) &autoStartToggle })
+        c->setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
-                                (juce::Component*) &tunerLabel, (juce::Component*) &tunerLearn,
                                 (juce::Component*) &presetMuteToggle })
         c->setVisible (setup);
 
-    tunerClear.setVisible (setup && midiRouter.sceneBindingText ("tuner").isNotEmpty());
 
     for (juce::Component* c : { (juce::Component*) &resetButton, (juce::Component*) &loopback,
                                 (juce::Component*) &loopInLabel, (juce::Component*) &loopOutLabel,
@@ -764,7 +876,7 @@ void MainComponent::resized()
         return;
 
     auto area = getLocalBounds().reduced (10);
-    statusStrip.setBounds (area.removeFromBottom (28));
+    statusStrip.setBounds (area.removeFromBottom (32));
     area.removeFromBottom (6);
     tabs.setBounds (area.removeFromTop (44));
     area.removeFromTop (8);
@@ -857,36 +969,65 @@ void MainComponent::resized()
             break;
         }
 
-        case tabSetup:   // Setup
+        case tabSetup:   // Setup: three columns of cards (docs/mockups/setup.png; 508 px columns at 1600 x 1000)
         {
-            midiBox.setBounds (area.removeFromRight (460));
-            area.removeFromRight (12);
+            const int gap = 28, cardGap = 12;
+            const int colW = (area.getWidth() - 2 * gap) / 3;
+            auto col1 = area.removeFromLeft (colW);
+            area.removeFromLeft (gap);
+            auto col2 = area.removeFromLeft (colW);
+            area.removeFromLeft (gap);
+            auto col3 = area;
 
-            setupStrips.setBounds (area.removeFromBottom (setupStrips.preferredHeight()));
-            area.removeFromBottom (8);
+            // Column 1: switching times (bottom), master output volume, the audio device (the rest).
+            {
+                timesCard.setSize (col1.getWidth(), 10);
+                const int timesH = timesCard.headerHeight() + 3 * 40 + 16 + 8;
+                timesCard.setBounds (col1.removeFromBottom (timesH));
+                col1.removeFromBottom (cardGap);
+                auto c = timesCard.content();
+                auto row = [&c] (int h) { auto r = c.removeFromTop (h); c.removeFromTop (10); return r; };
+                auto r1 = row (30);
+                captureFadeLabel.setBounds (r1.removeFromLeft (190));
+                captureFadeSlider.setBounds (r1);
+                auto r2 = row (30);
+                connectionFadeLabel.setBounds (r2.removeFromLeft (190));
+                connectionFadeSlider.setBounds (r2);
+                presetMuteToggle.setBounds (row (40));
+            }
+            {
+                volumeCard.setSize (col1.getWidth(), 10);
+                const int volH = volumeCard.headerHeight() + setupStrips.preferredHeight() + 16;
+                volumeCard.setBounds (col1.removeFromBottom (volH));
+                col1.removeFromBottom (cardGap);
+                setupStrips.setBounds (volumeCard.content());
+            }
+            audioCard.setBounds (col1);
+            {
+                const auto c = audioCard.content();
+                selectorViewport.setBounds (c);
+                selector->setSize (selectorViewport.getMaximumVisibleWidth(), juce::jmax (selector->getHeight(), 100));
+            }
 
-            auto fades = area.removeFromBottom (142);
-            area.removeFromBottom (8);
-            selector->setBounds (area);
+            // Column 2: the footswitch layout, then the rig's own switches.
+            footswitchCard.setBounds (col2.removeFromTop (footswitchCard.preferredHeight (col2.getWidth())));
+            col2.removeFromTop (cardGap);
+            rigSwitchesCard.setBounds (col2.withHeight (juce::jmin (col2.getHeight(), rigSwitchesCard.preferredHeight (col2.getWidth()))));
 
-            auto r1 = fades.removeFromTop (30);
-            fades.removeFromTop (6);
-            captureFadeLabel.setBounds (r1.removeFromLeft (190));
-            captureFadeSlider.setBounds (r1);
-
-            auto r2 = fades.removeFromTop (30);
-            connectionFadeLabel.setBounds (r2.removeFromLeft (190));
-            connectionFadeSlider.setBounds (r2);
-            fades.removeFromTop (6);
-
-            auto r3 = fades.removeFromTop (30);
-            tunerLabel.setBounds (r3.removeFromLeft (190));
-            tunerLearn.setBounds (r3.removeFromLeft (110));
-            r3.removeFromLeft (4);
-            tunerClear.setBounds (r3.removeFromLeft (24));
-            fades.removeFromTop (6);
-
-            presetMuteToggle.setBounds (fades.removeFromTop (30));
+            // Column 3: guitar tags, display, then the MIDI monitor.
+            guitarTagsCard.setBounds (col3.removeFromTop (guitarTagsCard.preferredHeight (col3.getWidth())));
+            col3.removeFromTop (cardGap);
+            {
+                displayCard.setSize (col3.getWidth(), 10);
+                displayCard.setBounds (col3.removeFromTop (displayCard.headerHeight() + 30 + 8 + 40 + 16));
+                col3.removeFromTop (cardGap);
+                auto c = displayCard.content();
+                showPlayToggle.setBounds (c.removeFromTop (30));
+                c.removeFromTop (8);
+                autoStartToggle.setBounds (c.removeFromTop (40));
+            }
+            monitorCard.setBounds (col3);
+            midiBox.setBounds (monitorCard.content());
             break;
         }
 
@@ -1141,8 +1282,8 @@ void MainComponent::refreshSceneLists()
     const juce::String bound = midiRouter.sceneBindingText ("scenepreset");
     scenePresetLearn.setButtonText (learningThis ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
     scenePresetLearn.setColour (juce::TextButton::buttonColourId,
-                                learningThis ? juce::Colour (0xffc07a10)
-                                             : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                                learningThis ? theme::live
+                                             : bound.isNotEmpty() ? theme::bound : theme::raised);
     scenePresetClear.setVisible (currentTab() == tabEdit && bound.isNotEmpty());
 
     // The "recall this preset" binding belongs to whichever preset is selected above.
@@ -1156,8 +1297,8 @@ void MainComponent::refreshSceneLists()
         recallLearn.setEnabled (! target.empty());
         recallLearn.setButtonText (learning ? juce::String ("Learning...") : text.isNotEmpty() ? text : juce::String ("MIDI"));
         recallLearn.setColour (juce::TextButton::buttonColourId,
-                               learning ? juce::Colour (0xffc07a10)
-                                        : text.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                               learning ? theme::live
+                                        : text.isNotEmpty() ? theme::bound : theme::raised);
         recallClear.setVisible (currentTab() == tabEdit && text.isNotEmpty());
     }
 }
@@ -1179,10 +1320,16 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
     juce::String middle;
     auto level = StatusStrip::Level::Ok;
 
+    // The Stage tab's health pill: a word and a colour (0 ok, 1 look at this, 2 problem now).
+    juce::String health = "OK";
+    int healthLevel = 0;
+
     if (deviceLost)
     {
         middle = "Audio device lost: reconnecting to " + intendedDeviceName() + "...";
         level = StatusStrip::Level::Problem;
+        health = "NO AUDIO";
+        healthLevel = 2;
     }
     else if (auto* dev = deviceManager.getCurrentAudioDevice())
     {
@@ -1194,11 +1341,38 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
         const double peakPct = 100.0 * (double) engine.maxNs.load() / deadlineNs;
         const int xruns = dev->getXRunCount();
 
+        // A driver that cannot report xruns gives -1: say "n/r" (not reported) rather than a reassuring 0.
         middle = "CPU " + juce::String (meanPct, 0) + "% (peak " + juce::String (peakPct, 0) + "%)   "
-                 + juce::String (sr / 1000.0, 1) + " kHz / " + juce::String (bs) + "   xruns " + juce::String (juce::jmax (0, xruns));
+                 + juce::String (sr / 1000.0, 1) + " kHz / " + juce::String (bs)
+                 + "   late " + juce::String ((juce::int64) engine.lateCallbacks.load())
+                 + "   xruns " + (xruns < 0 ? juce::String ("n/r") : juce::String (xruns));
 
-        if (engine.overruns.load() > 0 || xruns > 0)
+        // The colour follows what happened recently, not totals since start (README section 49): one dropout in
+        // the soundcheck no longer leaves the strip red for the whole gig. Red for 10 s after a dropout (an
+        // overrun, a late callback or a driver xrun), amber for the next 50 s. The totals stay in Diagnostics.
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto ov = engine.overruns.load(), late = engine.lateCallbacks.load();
+        const int xr = juce::jmax (0, xruns);
+        if (ov > healthOverruns || late > healthLate || xr > healthXruns)
+            lastDropoutMs = now | 1u;   // never 0, which means "none yet"
+        healthOverruns = ov;   // also follows the counts back to 0 after Reset stats or a device restart
+        healthLate = late;
+        healthXruns = xr;
+
+        const int since = lastDropoutMs != 0 ? (int) ((now - lastDropoutMs) / 1000) : -1;
+        if (since >= 0 && since < 10)
+        {
             level = StatusStrip::Level::Problem;
+            health = "DROPOUT";
+            healthLevel = 2;
+        }
+        else if (since >= 0 && since < 60)
+        {
+            level = StatusStrip::Level::Warning;
+            middle = "Dropout " + juce::String (since) + " s ago   " + middle;
+            health = "DROPOUT " + juce::String (since) + " s";
+            healthLevel = 1;
+        }
         else if (meanPct > 60.0)
             level = StatusStrip::Level::Warning;
     }
@@ -1206,6 +1380,8 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
     {
         middle = "No audio device";
         level = StatusStrip::Level::Problem;
+        health = "NO AUDIO";
+        healthLevel = 2;
     }
 
     // The latest warning, else the latest MIDI message.
@@ -1225,13 +1401,31 @@ void MainComponent::updateStatusStrip (const juce::StringArray& freshMidi)
         right = warning;
         if (level == StatusStrip::Level::Ok)
             level = StatusStrip::Level::Warning;
+        if (healthLevel == 0)
+        {
+            health = "WARNING";
+            healthLevel = 1;
+        }
     }
+
+    // A lost footswitch controller is a problem now, not just a warning (README section 47).
+    for (const auto& w : wantedMidi)
+        if (w.lost)
+        {
+            level = StatusStrip::Level::Problem;
+            if (healthLevel < 2)
+            {
+                health = "MIDI LOST";
+                healthLevel = 2;
+            }
+        }
     else if (lastMidiLine.isNotEmpty() && (juce::Time::getCurrentTime() - lastMidiTime).inSeconds() < 5.0)
     {
         right = "MIDI: " + lastMidiLine;
     }
 
     statusStrip.set (left, middle, right, level);
+    stageView.setHealth (health, healthLevel);
 }
 
 // The Play tab's top row shows the current setlist's entries if there is one, and the scenes otherwise.
@@ -1298,11 +1492,16 @@ void MainComponent::updatePlaySetlist()
     playView.setScenes (names, sceneIds, sceneManager.currentSceneId());
 }
 
-void MainComponent::applySlotCount (int n)
+// The footswitch layout was changed on the Setup tab (README section 55).
+void MainComponent::applyFootswitchLayout (const stage::FootswitchLayout& layout)
 {
-    slotCount = juce::jlimit (1, SlotsPanel::maxSlots, n);
+    footswitch = layout;
+    footswitch.normalise();
+    slotCount = footswitch.count();
+    setlistPanel.setFootswitches (slotCount, footswitch.labels);
     saveSettings();
     updateStage();
+    resized();
 }
 
 // A footswitch button. In a song, it recalls the scene preset the song assigns to it (nothing if the button is
@@ -1332,10 +1531,70 @@ void MainComponent::pressSlot (int slot)
     if (presetId.isEmpty())
         return;
 
+    // Shown as loading on its button until the rig reports it (README section 57).
+    partPending.start (sceneManager.currentSceneId() + "/" + presetId, juce::Time::getMillisecondCounter());
+    pendingSlot = index;
+    pendingSlotName = footswitch.label (index) + " (" + presetId + ")";
+
     Command c;
     c.type = Command::Type::LoadScenePreset;
     c.text = presetId;
     rig.submit (std::move (c));
+}
+
+void MainComponent::stepSong (int delta)
+{
+    setlists.step (delta);
+    partPending.cancel();
+    pendingSlot = -1;
+
+    // What the new song starts on: its own starting preset, or its scene's first. A scene with no presets has
+    // nothing to wait for.
+    const int playing = setlists.playingIndex();
+    juce::String expected;
+    if (playing >= 0)
+    {
+        const auto& e = setlists.setlist().entries[(size_t) playing];
+        juce::String preset = e.preset;
+        if (preset.isEmpty())
+        {
+            const auto presets = library.listScenePresets (e.scene);
+            if (! presets.empty())
+                preset = presets.front().id;
+        }
+        if (preset.isNotEmpty())
+            expected = e.scene + "/" + preset;
+    }
+    songPending.start (expected, juce::Time::getMillisecondCounter());
+}
+
+juce::String MainComponent::playingKey() const
+{
+    return rig.getCurrentScene() + "/" + rig.getCurrentScenePreset();
+}
+
+// From the UI timer: clears a pending part or song when it arrives, and reports one that did not (README section 57).
+void MainComponent::checkPending()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto current = playingKey();
+    juce::uint32 after = 0;
+
+    // A part pressed in a scene that is no longer playing (the song was changed some other way): forget it.
+    if (partPending.getState() != stage::Pending::State::idle && ! partPending.getExpected().startsWith (rig.getCurrentScene() + "/"))
+        partPending.cancel();
+
+    partPending.update (current, now);
+    if (partPending.takeJustFailed())
+        events.add ("Part change not confirmed after 3 s: button " + pendingSlotName);
+    if (partPending.takeLateArrival (after))
+        events.add ("Part change arrived after " + juce::String (after / 1000.0, 1) + " s: button " + pendingSlotName);
+
+    songPending.update (current, now);
+    if (songPending.takeJustFailed())
+        events.add ("Song change not confirmed after 3 s: " + songPending.getExpected());
+    if (songPending.takeLateArrival (after))
+        events.add ("Song change arrived after " + juce::String (after / 1000.0, 1) + " s: " + songPending.getExpected());
 }
 
 // Fills the Stage tab: the previous, current and next song, and what each footswitch button does.
@@ -1343,6 +1602,14 @@ void MainComponent::updateStage()
 {
     StageView::Song song;
     std::vector<StageView::Button> buttons ((size_t) slotCount);
+
+    // The grid and labels from the footswitch layout on the Setup tab (README section 55).
+    StageView::Grid grid;
+    grid.rows = footswitch.rows;
+    grid.cols = footswitch.cols;
+    grid.larger = footswitch.larger;
+    for (int k = 0; k < slotCount; ++k)
+        buttons[(size_t) k].label = footswitch.label (k);
 
     const auto presets = library.listScenePresets (sceneManager.currentSceneId());
     const juce::String playingPreset = rig.getCurrentScenePreset();
@@ -1375,16 +1642,38 @@ void MainComponent::updateStage()
     {
         const auto& entries = setlists.setlist().entries;
         song.inSetlist = true;
-        song.current = entryName (entries[(size_t) playing]);
-        song.previous = playing > 0 ? entryName (entries[(size_t) playing - 1]) : juce::String();
-        song.next = playing + 1 < (int) entries.size() ? entryName (entries[(size_t) playing + 1]) : juce::String();
-        song.detail = "Scene: " + sceneName + "     " + juce::String (playing + 1) + " of " + juce::String ((int) entries.size());
+        const juce::String current = entryName (entries[(size_t) playing]);
+        const juce::String previous = playing > 0 ? entryName (entries[(size_t) playing - 1]) : juce::String();
+        const juce::String next = playing + 1 < (int) entries.size() ? entryName (entries[(size_t) playing + 1]) : juce::String();
 
+        // A guitar tag at the end of a name is drawn as a badge, not text (README section 56).
+        auto badge = [this] (const juce::String& name)
+        {
+            StageView::Badge b;
+            if (const auto* t = guitarTags.match (name))
+            {
+                b.text = t->badge.isNotEmpty() ? t->badge : t->tag.trim();
+                b.colour = t->colour;
+            }
+            return b;
+        };
+        song.current = guitarTags.withoutTag (current);
+        song.previous = guitarTags.withoutTag (previous);
+        song.next = guitarTags.withoutTag (next);
+        song.currentBadge = badge (current);
+        song.previousBadge = badge (previous);
+        song.nextBadge = badge (next);
+        song.previousWarning = guitarTags.changeWarning (current, previous);
+        song.nextWarning = guitarTags.changeWarning (current, next);
+        song.detail = "Scene: " + sceneName + juce::String (juce::CharPointer_UTF8 ("   \xc2\xb7   Song "))
+                      + juce::String (playing + 1) + " of " + juce::String ((int) entries.size());
+
+        // Part names without the "<song> - " their presets are stored with (display only, README section 54).
         const auto& e = entries[(size_t) playing];
         for (int k = 0; k < slotCount; ++k)
             if (k < (int) e.slots.size() && e.slots[(size_t) k].isNotEmpty())
             {
-                buttons[(size_t) k].preset = presetName (e.scene, e.slots[(size_t) k]);
+                buttons[(size_t) k].preset = stage::partName (presetName (e.scene, e.slots[(size_t) k]), song.current, sceneName);
                 buttons[(size_t) k].active = e.slots[(size_t) k] == playingPreset;
             }
     }
@@ -1397,19 +1686,36 @@ void MainComponent::updateStage()
         for (const auto& p : presets)
             if (p.slot >= 0 && p.slot < slotCount)
             {
-                buttons[(size_t) p.slot].preset = p.name;
+                buttons[(size_t) p.slot].preset = stage::partName (p.name, {}, sceneName);
                 buttons[(size_t) p.slot].active = p.id == playingPreset;
             }
     }
 
-    stageView.setState (song, buttons);
+    // A part or song change that has not arrived yet (README section 57).
+    auto loadingOf = [] (const stage::Pending& p)
+    {
+        return p.getState() == stage::Pending::State::pending ? 1 : p.getState() == stage::Pending::State::failed ? 2 : 0;
+    };
+    if (pendingSlot >= 0 && pendingSlot < slotCount)
+        buttons[(size_t) pendingSlot].loading = loadingOf (partPending);
+    song.loading = loadingOf (songPending);
+
+    stageView.setState (song, buttons, grid);
 }
 
 // Global settings that belong to no scene: the switching times, and which setlist is current.
 void MainComponent::loadSettings()
 {
     const juce::File file = logFolder().getChildFile ("settings.json");
-    const juce::var v = juce::JSON::parse (file);
+    bool usedBackup = false;
+    const juce::var v = Library::readJsonWithBackup (file, usedBackup);
+
+    if (usedBackup)
+    {
+        const juce::String text = "settings.json was damaged: the last good copy (settings.json.bak) was used";
+        events.add (text);
+        rig.addNotice (text);
+    }
 
     if (v.isObject())
     {
@@ -1443,19 +1749,34 @@ void MainComponent::loadSettings()
         stageStrips.setCollapsed ((bool) v.getProperty ("outputStripsMinimised", juce::var (false)));
         setlists.load (v.getProperty ("setlist", juce::var()).toString());
         reportSetlistProblems();
-        slotCount = juce::jlimit (1, SlotsPanel::maxSlots, (int) v.getProperty ("slots", juce::var (8)));
+        footswitch = stage::FootswitchLayout::fromSettings (v);   // or the old "slots" count (README section 55)
+        guitarTags = stage::GuitarTags::fromSettings (v);         // the owner's two by default (README section 56)
+        showPlayTab = (bool) v.getProperty ("showPlayTab", juce::var (false));   // README section 60
+        autoStart = (bool) v.getProperty ("autoStart", juce::var (false));       // README section 61
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
+        savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
+        savedEntryPresetFor = (int) v.getProperty ("entryPresetFor", juce::var (-1));
     }
 
-    setlistPanel.setSlotCount (slotCount);
+    slotCount = footswitch.count();
+    footswitchCard.setLayout (footswitch);
+    guitarTagsCard.setTags (guitarTags);
+    showPlayToggle.setToggleState (showPlayTab, juce::dontSendNotification);
+    autoStartToggle.setToggleState (autoStart, juce::dontSendNotification);
+    if (autoStart)
+        applyAutoStart (false);   // every start: the exe path may have changed, and the restart is per process
+    rebuildTabs();
+    setlistPanel.setGuitarTags (guitarTags);
+    setlistPanel.setFootswitches (slotCount, footswitch.labels);
 }
 
 // The setlist entry that was playing when the app closed, if settings.json names one and it still exists.
 MainComponent::StartupEntry MainComponent::readStartupEntry() const
 {
     StartupEntry e;
-    const juce::var v = juce::JSON::parse (logFolder().getChildFile ("settings.json"));
+    bool usedBackup = false;
+    const juce::var v = Library::readJsonWithBackup (logFolder().getChildFile ("settings.json"), usedBackup);
     if (! v.isObject())
         return e;
 
@@ -1472,6 +1793,20 @@ MainComponent::StartupEntry MainComponent::readStartupEntry() const
     e.scene = s.entries[(size_t) index].scene;
     e.preset = s.entries[(size_t) index].preset;
     e.index = index;
+
+    // After a crash, hang or power cut (and only then), come back on the part that was playing rather than the
+    // song's first part, if it was recorded for this entry and its scene still has it (README section 46).
+    if (previousSessionCrashed && (int) v.getProperty ("entryPresetFor", juce::var (-1)) == index)
+    {
+        const juce::String part = v.getProperty ("entryPreset", juce::var()).toString();
+        if (part.isNotEmpty())
+            for (const auto& p : library.listScenePresets (e.scene))
+                if (p.id == part)
+                {
+                    e.preset = part;
+                    e.resumedPart = true;
+                }
+    }
     return e;
 }
 
@@ -1544,12 +1879,21 @@ void MainComponent::saveSettings()
     }
     o->setProperty ("outputStripsMinimised", stageStrips.isCollapsed());
     o->setProperty ("setlist", setlists.hasSetlist() ? setlists.setlist().id : juce::String());
-    o->setProperty ("slots", slotCount);
+    o->setProperty ("slots", slotCount);                  // the number of buttons, for older versions
+    o->setProperty ("footswitch", footswitch.toVar());    // rows, columns, larger row, labels (README section 55)
+    o->setProperty ("guitarTags", guitarTags.toVar());
+    o->setProperty ("showPlayTab", showPlayTab);
+    o->setProperty ("autoStart", autoStart);              // start at login and restart after a crash, Windows (README section 61)          // the Play tab is hidden unless this is on (README section 60)    // tag, badge, colour, guitar; warn on change (README section 56)
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
+    o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
+    o->setProperty ("entryPresetFor", savedEntryPresetFor);
+    resumeDirty = false;
+    lastResumeSaveMs = juce::Time::getMillisecondCounter();
 
-    logFolder().createDirectory();
-    logFolder().getChildFile ("settings.json").replaceWithText (juce::JSON::toString (juce::var (o)));
+    // Safe save with a backup (README section 45): a full disk leaves the last good file in place.
+    const bool saved = Library::safeWrite (logFolder().getChildFile ("settings.json"), juce::JSON::toString (juce::var (o)), true);
+    rig.setProblem ("save:settings", saved ? juce::String() : juce::String ("Could not save settings.json (disk full?)"));
 }
 
 void MainComponent::appendLogLine (const juce::String& line)
@@ -1590,6 +1934,15 @@ juce::String MainComponent::currentWarnings()
 
 // ===== Tuner =============================================================================================
 
+// Every instrument in the scene stops its notes and lifts its sustain pedal at its next block (README
+// section 51). Any thread: it only sets a flag on each instrument node.
+void MainComponent::stopAllNotes()
+{
+    for (const auto& node : rig.graph().nodes())
+        if (auto* vst = dynamic_cast<VstNode*> (node.get()))
+            vst->requestAllNotesOff();
+}
+
 void MainComponent::setTuner (bool on)
 {
     if (on == engine.tunerOn.load())
@@ -1617,7 +1970,7 @@ void MainComponent::setTuner (bool on)
         while (engine.readTunerSamples (old, 1024) > 0) {}   // anything left from last time
 
         engine.tunerOn = true;
-        tabs.setCurrentTabIndex (tabStage);   // the tuner is shown on the Stage tab
+        showTab (tabStage);   // the tuner is shown on the Stage tab
         stageView.setTuner (true);
         tunerTimer.startTimerHz (15);
     }
@@ -1659,6 +2012,176 @@ void MainComponent::tunerTick()
     else
     {
         stageView.setTuner (true);
+    }
+}
+
+// MIDI controllers that go away and come back (README section 47). `reopenPresent`: the device list just changed,
+// so every wanted input that is present is closed and opened again (a quick unplug and replug may not have been
+// seen as "lost", and JUCE would keep the dead handle).
+void MainComponent::checkMidiInputs (bool reopenPresent)
+{
+    const auto available = juce::MidiInput::getAvailableDevices();
+
+    auto find = [&available] (const WantedMidi& w) -> const juce::MidiDeviceInfo*
+    {
+        for (const auto& d : available)
+            if (d.identifier == w.identifier)
+                return &d;
+        for (const auto& d : available)   // Windows can give a replugged device a new identifier
+            if (d.name == w.name)
+                return &d;
+        return nullptr;
+    };
+
+    // Inputs switched on during this session become wanted too.
+    for (const auto& d : available)
+        if (deviceManager.isMidiInputDeviceEnabled (d.identifier))
+        {
+            bool known = false;
+            for (auto& w : wantedMidi)
+                if (w.identifier == d.identifier || (w.name == d.name && ! w.lost))
+                {
+                    w.identifier = d.identifier;
+                    known = true;
+                }
+            if (! known)
+                wantedMidi.push_back ({ d.name, d.identifier, false });
+        }
+
+    for (auto it = wantedMidi.begin(); it != wantedMidi.end();)
+    {
+        auto& w = *it;
+        const std::string key = "midiin:" + w.name.toStdString();
+        const auto* now = find (w);
+
+        if (now == nullptr)
+        {
+            if (! w.lost)
+            {
+                w.lost = true;
+                rig.setProblem (key, "MIDI controller lost: " + w.name + " (its switches do nothing until it is back)");
+                events.add ("MIDI input lost: " + w.name);
+            }
+        }
+        else if (w.lost || reopenPresent)
+        {
+            const juce::String id = now->identifier;
+            if (id != w.identifier)
+                deviceManager.setMidiInputDeviceEnabled (w.identifier, false);   // the dead handle under the old identifier
+            deviceManager.setMidiInputDeviceEnabled (id, false);
+            deviceManager.setMidiInputDeviceEnabled (id, true);
+            w.identifier = id;
+
+            const bool open = deviceManager.isMidiInputDeviceEnabled (id);
+            if (w.lost || ! open)
+                events.add (open ? "MIDI input back: " + w.name : "MIDI input back but could not be opened: " + w.name);
+            rig.setProblem (key, open ? juce::String() : "MIDI controller " + w.name + " is plugged in but could not be opened");
+            w.lost = ! open;
+        }
+        else if (! deviceManager.isMidiInputDeviceEnabled (now->identifier))
+        {
+            if (currentTab() == tabSetup)
+            {
+                // Switched off by hand on the Setup tab: no longer watched.
+                rig.setProblem (key, {});
+                it = wantedMidi.erase (it);
+                continue;
+            }
+
+            // Wanted, present, but not open (it failed to open at startup, say): try again, and say so if it fails.
+            deviceManager.setMidiInputDeviceEnabled (now->identifier, true);
+            const bool open = deviceManager.isMidiInputDeviceEnabled (now->identifier);
+            rig.setProblem (key, open ? juce::String() : "MIDI controller " + w.name + " is plugged in but could not be opened");
+        }
+
+        ++it;
+    }
+}
+
+// Invalid audio (README section 43). Called by the UI timer. The audio thread has already silenced the bad block
+// and reset the node; this tells the player and the event log, and reloads a NAM capture that is still producing
+// invalid audio a tick later (a WaveNet capture recovers by itself within about 85 ms; an LSTM capture never does).
+void MainComponent::checkFaults()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    std::set<std::string> present;
+
+    for (const auto& node : rig.graph().nodes())
+    {
+        const std::string& id = node->id();
+        present.insert (id);
+
+        juce::uint32 count = node->faultCount();
+        if (auto* out = dynamic_cast<OutputNode*> (node.get()))
+            count += out->guardTrips.load();
+
+        auto& w = faultWatch[id];
+        if (w.node != node.get())
+        {
+            w = FaultWatch();
+            w.node = node.get();
+            w.seen = count;   // counted before we watched it (or by an older node): not news
+            continue;
+        }
+
+        const juce::String name = node->displayName();
+        const std::string key = "fault:" + id;
+
+        if (count != w.seen)
+        {
+            w.unlogged += count - w.seen;
+            w.seen = count;
+            w.lastFaultMs = now;
+            ++w.busyTicks;
+
+            // A fixed text: the event log already writes a line whenever the warnings change.
+            rig.setProblem (key, name + " produced invalid audio (NaN/inf); it was muted and reset");
+            w.shown = true;
+
+            // One line at the first fault, then at most one every 10 s, so a node that keeps failing cannot flood the log.
+            if (w.lastLogMs == 0 || now - w.lastLogMs >= 10000)
+            {
+                events.add ("Invalid audio (NaN/inf) from " + name + ": " + juce::String ((int) w.unlogged)
+                            + " block(s) silenced, node reset");
+                w.unlogged = 0;
+                w.lastLogMs = now;
+            }
+
+            if (auto* amp = dynamic_cast<NamAmpNode*> (node.get()))
+                if (w.busyTicks >= 2 && (w.lastReloadMs == 0 || now - w.lastReloadMs >= 5000) && amp->filePath().isNotEmpty())
+                {
+                    Command c;
+                    c.type = Command::Type::LoadFile;
+                    c.target = id;
+                    c.file = juce::File (amp->filePath());
+                    c.value = 1.0f;   // force: rebuild the model even though the same file is loaded
+                    rig.submit (std::move (c));
+                    w.lastReloadMs = now;
+                    events.add ("Reloading the capture of " + name + " to clear invalid audio");
+                }
+        }
+        else
+        {
+            w.busyTicks = 0;
+
+            if (w.shown && now - w.lastFaultMs >= 60000)
+            {
+                w.shown = false;
+                rig.setProblem (key, {});
+                events.add (name + ": no invalid audio for 60 s, warning cleared");
+            }
+        }
+    }
+
+    for (auto it = faultWatch.begin(); it != faultWatch.end();)
+    {
+        if (present.count (it->first) == 0)
+        {
+            rig.setProblem ("fault:" + it->first, {});
+            it = faultWatch.erase (it);
+        }
+        else
+            ++it;
     }
 }
 
@@ -1708,12 +2231,25 @@ void MainComponent::logChanges()
     {
         loggedPreset = preset;
         if (preset.isNotEmpty())
+        {
             events.add ("Scene preset: " + preset);
+
+            if (setlists.playingIndex() >= 0)
+            {
+                savedEntryPreset = preset;
+                savedEntryPresetFor = setlists.playingIndex();
+                resumeDirty = true;
+            }
+        }
     }
 
     const int playing = setlists.playingIndex();
     if (playing != loggedEntry)
     {
+        // The "last session ended without closing" warning stays until the first song change after startup.
+        if (loggedEntry != -2)
+            rig.setProblem ("crash", {});
+
         loggedEntry = playing;
 
         if (playing >= 0)
@@ -1729,6 +2265,11 @@ void MainComponent::logChanges()
             saveSettings();
         }
     }
+
+    // The part playing, for coming back to it after a crash: at most one write every 2 s (a song change above
+    // has usually just written it already).
+    if (resumeDirty && juce::Time::getMillisecondCounter() - lastResumeSaveMs >= 2000)
+        saveSettings();
 
     const juce::String status = currentWarnings();
     if (status != loggedStatus)
@@ -1749,6 +2290,13 @@ void MainComponent::logChanges()
     }
     loggedOverruns = overruns;
 
+    const auto late = engine.lateCallbacks.load();
+    if (late > loggedLate && dev != nullptr)
+        events.add ("Late audio callbacks: " + juce::String ((juce::int64) (late - loggedLate))
+                    + " (longest gap " + juce::String ((double) engine.maxGapNs.load() / 1.0e6, 1) + " ms, buffer "
+                    + juce::String (1000.0 * dev->getCurrentBufferSizeSamples() / juce::jmax (1.0, dev->getCurrentSampleRate()), 2) + " ms)");
+    loggedLate = late;
+
     const int xruns = dev != nullptr ? juce::jmax (0, dev->getXRunCount()) : 0;
     if (xruns > loggedXruns)
         events.add ("Driver dropouts: " + juce::String (xruns - loggedXruns) + " (total " + juce::String (xruns) + ")");
@@ -1761,7 +2309,7 @@ void MainComponent::timerCallback()
 {
     checkAudioDevice();
 
-    if (selector != nullptr)
+    if (selector != nullptr && currentTab() == tabSetup)
         lockWheel (*selector);
 
     refreshSceneLists();
@@ -1770,12 +2318,13 @@ void MainComponent::timerCallback()
     updatePlaySetlist();
     playView.refresh();
     stageView.refresh();
+    checkPending();
     updateStage();
     graphView.refresh();
     setlistPanel.refresh();
 
-    // The graph changed (or a different scene was selected): rebuild the controls and meters, and
-    // give anything new its default MIDI address.
+    // The graph changed (or a different scene was selected): rebuild the controls and meters, and rewrite the
+    // scene's readable MIDI map (no automatic addresses any more, README section 59).
     {
         const int graphRevision = rig.graph().revision();
         const juce::String scene = sceneManager.currentSceneId();
@@ -1794,19 +2343,25 @@ void MainComponent::timerCallback()
         }
     }
 
+    checkFaults();
+
+    {
+        const bool listChanged = midiListChanged.exchange (false);
+        if (listChanged || ++midiCheckTicks >= 8)   // at once when a device comes or goes, else every 2 s
+        {
+            midiCheckTicks = 0;
+            checkMidiInputs (listChanged);
+        }
+    }
+
     const auto fresh = midiRouter.takeLog();
     updateStatusStrip (fresh);
     logChanges();
 
-    // The tuner's MIDI button on the Setup tab.
-    {
-        const bool learning = midiRouter.learningParam() == "tuner";
-        const juce::String bound = midiRouter.sceneBindingText ("tuner");
-        tunerLearn.setButtonText (learning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
-        tunerLearn.setColour (juce::TextButton::buttonColourId,
-                              learning ? juce::Colour (0xffc07a10) : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
-        tunerClear.setVisible (currentTab() == tabSetup && bound.isNotEmpty());
-    }
+    // The MIDI learn buttons on the Setup tab.
+    footswitchCard.refresh();
+    rigSwitchesCard.refresh();
+
 
     if (fresh.size() > 0)
     {
@@ -1933,7 +2488,9 @@ void MainComponent::timerCallback()
 
     s << "Callback CPU : mean " << juce::String (meanPct, 1) << "%  peak " << juce::String (peakPct, 1)
       << "%  (of the " << juce::String (bufferMs, 2) << " ms buffer deadline)\n";
-    s << "Overruns     : " << (juce::int64) overruns << "   Driver xruns: " << (xruns < 0 ? juce::String ("n/a") : juce::String (xruns)) << "\n";
+    s << "Overruns     : " << (juce::int64) overruns << "   Driver xruns: " << (xruns < 0 ? juce::String ("not reported by this driver") : juce::String (xruns)) << "\n";
+    s << "Late callbks : " << (juce::int64) engine.lateCallbacks.load() << "   (gap over 1.5 buffers; longest gap "
+      << juce::String ((double) engine.maxGapNs.load() / 1.0e6, 2) << " ms)\n";
     // Where the time goes: each node's share of the buffer deadline, the costliest first.
     {
         struct Line { juce::String name; double mean, peak; };
@@ -1967,11 +2524,11 @@ void MainComponent::timerCallback()
     s << "Elapsed      : " << (juce::Time::getCurrentTime() - statsStart).getDescription() << "\n\n";
 
     const bool cpuOk = meanPct < 60.0;
-    const bool dropsOk = overruns == 0 && xruns <= 0;
+    const bool dropsOk = overruns == 0 && xruns <= 0 && engine.lateCallbacks.load() == 0;
     const bool latOk = loops > 0 && loopAvgMs <= 10.0;
     s << "Proposed targets:\n";
     s << "  mean CPU < 60%      : " << (cpuOk ? "OK" : "FAIL") << "\n";
-    s << "  no overruns/xruns   : " << (dropsOk ? "OK" : "FAIL") << "\n";
+    s << "  no dropouts         : " << (dropsOk ? "OK" : "FAIL") << "\n";
     s << "  round trip <= 10 ms : " << (loops == 0 ? "not measured yet" : (latOk ? "OK" : "FAIL")) << "\n";
 
     statsBox.setText (s, false);

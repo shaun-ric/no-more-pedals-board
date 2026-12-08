@@ -1,6 +1,10 @@
 #pragma once
 
+#include <algorithm>
+
 #include <juce_gui_basics/juce_gui_basics.h>
+
+#include "Theme.h"
 
 #include <functional>
 #include <memory>
@@ -80,6 +84,10 @@ public:
             for (auto* p : rig.params().all())
                 if (p->nodeId == node->id() && p->id != activeId && ! p->hidden)
                     settings.push_back (p);   // (custom-drawn settings are listed too: they make the node presettable)
+
+            // Graph settings first (an instrument's MIDI channel, an interface channel), so a plugin with many
+            // settings of its own cannot push them off the screen (README section 52). Order otherwise kept.
+            std::stable_partition (settings.begin(), settings.end(), [] (const Param* p) { return p->structural; });
 
             bool presetable = false;
             for (auto* p : settings)
@@ -835,9 +843,9 @@ private:
 
                 r.learn->setButtonText (isLearning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
                 r.learn->setColour (juce::TextButton::buttonColourId,
-                                    isLearning ? juce::Colour (0xffc07a10)
-                                               : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a)
-                                                                    : juce::Colour (0xff3a3a3a));
+                                    isLearning ? theme::live
+                                               : bound.isNotEmpty() ? theme::bound
+                                                                    : theme::raised);
                 r.clear->setVisible (bound.isNotEmpty());
             }
         }

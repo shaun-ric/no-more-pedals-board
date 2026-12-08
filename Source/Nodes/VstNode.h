@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "../Core/HeldNotes.h"
 #include "../Core/Node.h"
 
 // Hosts one VST3 effect plugin. The plugin file is the node's file property (like a capture or an IR).
@@ -53,6 +54,10 @@ public:
     // and waited for). Returns false and says why if it could not.
     bool applyState (const juce::String& state, juce::String& error);
 
+    // Instruments: stop every note and lift the sustain pedal at the next block (the "All notes off"
+    // footswitch, README section 51). Any thread.
+    void requestAllNotesOff() noexcept { allNotesOff = true; }
+
     // For the plugin's own window (message thread). Null when nothing is loaded.
     std::shared_ptr<juce::AudioPluginInstance> instance() const;
 
@@ -72,6 +77,13 @@ private:
     float lastGain = 1.0f;
     Param* passthrough = nullptr;   // when off: pass the input through (default) instead of silence
     std::atomic<bool> needsReset { false };
+    std::atomic<bool> allNotesOff { false };
+
+    // Instruments, audio thread: the MIDI of a block in which the plugin could not run (it was being swapped,
+    // or its window held it for a moment), given to it in the next block so no note-off is lost. Room is
+    // reserved in the constructor.
+    juce::MidiBuffer pendingMidi;
+    void addIncomingMidi (juce::MidiBuffer& target, int listen, HeldNotes* held, int numSamples);
 
     juce::SpinLock swapLock;
     std::shared_ptr<Loaded> current;

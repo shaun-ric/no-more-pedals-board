@@ -4,6 +4,7 @@
 
 #include "../Core/Node.h"
 #include "../Core/PeakMeter.h"
+#include "../Core/SampleGuard.h"
 
 // An interface input channel. The channel is a property of the node (saved with the scene's graph).
 // "Active" off mutes it.
@@ -69,6 +70,7 @@ public:
 
     PeakMeter meterBeforeLimiter;   // after the level control
     PeakMeter meterAfterLimiter;    // what actually leaves this output
+    std::atomic<juce::uint32> guardTrips { 0 };   // blocks this output silenced because they held invalid audio
 
     void prepare (double sr, int maxBlock) override
     {
@@ -88,8 +90,26 @@ protected:
         float* ch[1] = { b.getWritePointer (0) };
         meterBeforeLimiter.push (ch[0], n);
 
+        // Second line of defence behind the graph's own check (README section 43): a NaN inside the limiter
+        // would stay there for good, and the hard clip turns NaN into +0.98, a full-scale DC level. Bad input is
+        // dropped before the limiter; if the limiter's own output is bad, it is reset and the block is silenced.
+        if (! sampleguard::allGood (ch[0], n))
+        {
+            juce::FloatVectorOperations::clear (ch[0], n);
+            limiter.reset();
+            ++guardTrips;
+        }
+
         juce::dsp::AudioBlock<float> block (ch, 1, (size_t) n);
         limiter.process (juce::dsp::ProcessContextReplacing<float> (block));
+
+        if (! sampleguard::allGood (ch[0], n))
+        {
+            juce::FloatVectorOperations::clear (ch[0], n);
+            limiter.reset();
+            ++guardTrips;
+        }
+
         juce::FloatVectorOperations::clip (ch[0], ch[0], -0.98f, 0.98f, n);
 
         meterAfterLimiter.push (ch[0], n);

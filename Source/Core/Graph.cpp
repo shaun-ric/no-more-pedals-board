@@ -1,4 +1,5 @@
 #include "Graph.h"
+#include "SampleGuard.h"
 
 #include <algorithm>
 #include <map>
@@ -305,6 +306,7 @@ void Graph::prepare (double sampleRate, int maxBlockSize)
 
     connectionFade = registry.find ("rig/connectionFadeMs");
     blockMidi.ensureSize (4096);
+    connectedMidiScratch.ensureSize (8192);
 
     for (auto& node : nodes())
     {
@@ -348,7 +350,22 @@ void Graph::process (const float* const* in, int numIn, float* const* out, int n
         auto& buf = plan->buffers[k];
 
         if (node.acceptsMidi())
+        {
             node.setMidiIn (&blockMidi, rigChannel);
+
+            // MIDI made this block by the nodes feeding this one, through connections that are on. They ran
+            // earlier in this block (the order is upstream first). Its room was reserved in prepare().
+            connectedMidiScratch.clear();
+            for (const int e : plan->incoming[k])
+            {
+                const auto& edge = plan->edges[(size_t) e];
+                if (! edge.enabled->on())
+                    continue;
+                if (const auto* made = plan->ordered[(size_t) edge.from]->midiOut())
+                    connectedMidiScratch.addEvents (*made, 0, numSamples, 0);
+            }
+            node.setConnectedMidi (&connectedMidiScratch);
+        }
 
         if (buf.getNumSamples() < numSamples)
             return;   // the plan has not been prepared for this block size
@@ -433,6 +450,19 @@ void Graph::process (const float* const* in, int numIn, float* const* out, int n
         const auto started = juce::Time::getHighResolutionTicks();
         node.run (buf, numSamples);
         node.addTiming (juce::Time::getHighResolutionTicks() - started);
+
+        // A NaN, an infinity or an absurd level never leaves a node (README section 43): the block is cleared
+        // and the node resets itself at its next block. Downstream nodes, delay lines and the output limiters
+        // therefore only ever see valid audio.
+        bool good = true;
+        for (int c = 0; c < buf.getNumChannels(); ++c)
+            good = sampleguard::allGood (buf.getReadPointer (c), numSamples) && good;
+
+        if (! good)
+        {
+            buf.clear (0, numSamples);
+            node.reportFault();
+        }
     }
 
     for (const int k : plan->outputs)

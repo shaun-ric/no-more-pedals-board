@@ -194,7 +194,7 @@ void Rig::setProblem (const std::string& key, const juce::String& text)
 
 void Rig::clearNodeProblems (const std::string& nodeId)
 {
-    for (const char* kind : { "file:", "preset:", "state:", "midi:" })
+    for (const char* kind : { "file:", "preset:", "state:", "midi:", "fault:" })
         setProblem (kind + nodeId, {});
 }
 

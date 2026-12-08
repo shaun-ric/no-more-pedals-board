@@ -495,3 +495,218 @@ Each Cab IR node was using about 6.5% of the buffer deadline on average (Diagnos
 - **An instrument can listen to its own MIDI channel.** A VST3 instrument node has a new setting, **Listens to MIDI channel**, on the Edit tab. At 0 it shows **The rig's channel** and plays the notes on the rig's MIDI channel, as before (the default, so existing scenes behave the same). Set 1 to 16 to play only that channel's notes, for example two instruments in one scene played from different channels. Notes on any channel now reach the instruments (unless that note or controller is bound to a setting, which always wins), and each instrument takes only its own channel. The setting is saved with the scene, like an interface channel, not in presets.
 - **The master output faders are linear in dB and follow the pointer.** The middle of the fader is -30 dB (it was about -18 dB, with more travel near the top). Touching the track moves the fader there, and dragging keeps it under your finger. This replaces section 39's "touching the track does not move it": a stray touch on the strips on stage will now change the volume, so minimise them during a gig if that is a risk. Double-tap still returns a fader to 0 dB.
 - **A new scene is a blank page.** **New scene...** on the Edit tab now makes a scene with no nodes, no connections and no MIDI bindings, instead of a copy of the scene you were on. Use **Add node...** to build it.
+
+## 43. A bad sample can no longer leave an output stuck at full scale
+
+**The bug (confirmed by a test, not heard).** If any node (most likely a VST3 plugin, or a NAM capture) produced a single invalid sample (NaN or infinity), it reached the output's limiter, which then stayed broken for good, and the hard clip after it turned the output into a constant level at almost full scale (DC). That lasted until the app was restarted. On a DC-coupled path into the FOH or the power amp that is a thump and then DC.
+
+**Now:**
+- After every node runs, its audio is checked for NaN, infinity or anything above +80 dBFS. A bad block is replaced by silence before it reaches anything else, and the node resets itself at the next block (as it does when it is switched on; a VST3 plugin is reset through the plugin). The guitar is back on the next block (2.7 ms at 128 samples).
+- Every output also checks the audio before and after its limiter, and resets the limiter if anything invalid ever gets that far.
+- A NAM capture cannot be reset while audio runs. If a capture is still producing invalid audio a quarter of a second later (an LSTM capture never recovers by itself; a WaveNet capture usually does within about 85 ms), the app reloads it, under the usual short output fade. At most once every 5 seconds.
+- The status strip shows "<node> produced invalid audio (NaN/inf); it was muted and reset", and the event log gets a line (at most one every 10 seconds per node, with the number of silenced blocks). The warning clears after 60 seconds without another fault.
+
+The check costs one integer comparison per sample per node. Nothing else changes. **To test on the rig:** nothing to hear; check on Diagnostics that the per-node CPU figures are where they were. If a warning like the one above ever appears, note the song and node and send the log.
+
+## 44. A record of crashes
+
+- **At startup** the app reads the end of the event log. If the last session has no "RigBench closed" line (the app crashed, hung and was ended in Task Manager, or the power went), it writes "Previous session ended without closing (crash, hang or power loss)" to the log and shows a warning on the status strip, which goes away at the first song change.
+- **If the app crashes**, it tries to write "CRASH: RigBench stopped unexpectedly" and a stack trace to the event log, together with any lines not yet written. A crashed program cannot always do this; the warning at the next start does not depend on it.
+
+Nothing restarts the app by itself yet (see the questions in `docs/proposals/plan-2026-11-30.md`).
+
+**To test on the rig:** end `RigBench.exe` in Task Manager, start it again: the warning shows and the log has the line. Close it normally and start it again: no warning.
+
+## 45. Saves that survive a full disk, with a backup
+
+**The bug (confirmed by a test on Linux).** Every save used JUCE's `replaceWithText`, which does not check whether the data was written. On a full disk a good file was replaced by a cut-off one, and the app believed the save had worked. `settings.json` is saved at every song change, so a full disk (or, probably, a power cut just after a save) could leave the rig starting with no setlist, on the wrong tab, at master 0 dB.
+
+**Now** every save (settings, MIDI map, scenes, node presets, scene presets, setlists) writes a temporary file first, makes sure it is on the disk and complete, and only then replaces the old file. If anything fails, the old file stays as it was and the save reports failure ("Could not save settings.json (disk full?)" on the status strip for settings).
+
+**Backups.** Before `settings.json`, `midi-map.json`, a setlist or a scene file is replaced, the previous good version is kept next to it as `<name>.bak` (for example `settings.json.bak`). If `settings.json` or `midi-map.json` cannot be read at startup (damaged), the app uses the `.bak` and says so on the status strip and in the event log. For a damaged scene or setlist, rename its `.bak` by hand. The `.bak` files are new in `Documents\RigBench`; they can be deleted at any time.
+
+**To test on the rig:** change a master fader and a song, close and reopen: everything as you left it, and `settings.json.bak` exists. Power-cut safety is likely better but has not been tested.
+
+## 46. After a crash, the rig comes back on the part you were playing
+
+Before, a restart always came back on the song that was playing, but on its **first** part: a crash in the chorus restarted in the verse sound.
+
+Now `settings.json` also remembers the part (scene preset) playing in the current song (`entryPreset`, `entryPresetFor`; saved at most every 2 seconds). It is used **only when the last session ended without closing** (a crash, a hang ended in Task Manager, or a power cut; see section 44): the rig then starts on that song and that part, and the event log says "Resuming the part that was playing before the unclean exit". If that part no longer exists in the song's scene, it starts on the song's first part as before.
+
+**A normal start is unchanged:** after closing the app normally, it comes back on the last song's first part.
+
+**To test on the rig:** play a song, switch to its chorus, end `RigBench.exe` in Task Manager and start it again: same song, chorus sound. Then close it normally and start it again: same song, first part.
+
+## 47. A MIDI controller that is unplugged is reported, and works again when it is back
+
+Before, if the MIDI Captain or the FCB1010 was unplugged (or its USB connection reset), nothing said so, and it could stay dead after being plugged back in until the app was restarted.
+
+- Every MIDI input that was switched on (on the Setup tab, now or in an earlier session) is watched. If one disappears, the status strip shows **"MIDI controller lost: <name>"** and the event log says "MIDI input lost".
+- When it is plugged back in, the app closes and reopens it (so no dead connection is left behind), the warning clears, and the log says "MIDI input back". If Windows gives it a new identity on another USB port, it is found by name.
+- Whenever the list of MIDI devices changes (anything plugged in or out), every watched controller that is present is reopened the same way, so a quick unplug and replug is covered too. This takes a few milliseconds per controller.
+- A controller you switch off on the Setup tab is no longer watched.
+
+**To test on the rig (important before the gig):** unplug the MIDI Captain for 10 seconds: the warning shows. Plug it back and press Next: it works within about 2 seconds and the warning clears. Do the same once more after switching the input on in the same session (without restarting). If a switch does nothing after replugging, that is a failure: note it and restart the app.
+
+## 48. Dropout counters that cannot be blind
+
+- **Late callbacks.** The app now also measures the time between one audio callback and the next. If it is more than one and a half buffer lengths, it counts a **late callback** and remembers the longest gap. This catches dropouts that happen outside RigBench's own processing (USB scheduling, the driver, Windows), which the existing "late audio blocks" count cannot see. The status strip shows `late N`, Diagnostics shows the count and the longest gap, and the event log gets a line ("Late audio callbacks: 2 (longest gap 6.1 ms, buffer 2.67 ms)"). The first callback after the device starts is not counted.
+- **Driver xruns "not reported".** Some ASIO drivers cannot report dropouts; JUCE then gives -1, which used to show as `xruns 0`. The status strip now shows `xruns n/r` and Diagnostics "not reported by this driver", so a 0 really means 0. Whether the M-Audio driver reports them is not known yet.
+- The Diagnostics "Proposed targets" check now reads "no dropouts" and includes late callbacks.
+
+**To test on the rig:** during the 60-minute soak, late callbacks should stay at 0. Note whether xruns show `n/r`. If late callbacks appear when you minimise or restore the window or open Task Manager, the cause is Windows, not the rig's processing: please send the log.
+
+## 49. A health light that means "now"
+
+Before, the status strip turned red after the first dropout and stayed red until **Reset stats**, so one dropout in the soundcheck left it red for the whole gig and a real problem later looked the same.
+
+- **The colour now follows what happened recently.** Red while there is no audio device, the device is being reconnected, a MIDI controller is lost (section 47), or a dropout (a late audio block, a late callback or a driver xrun) happened in the last 10 seconds. Amber for the next 50 seconds ("Dropout 25 s ago" on the strip), while any warning is shown, or when the mean CPU is above 60%. Green otherwise. The totals since start are still on the Diagnostics tab and in the event log.
+- **Stage health pill.** The song box on the Stage tab has a pill in its top-right corner with a word as well as a colour: **OK** (green), **DROPOUT 25 s** or **WARNING** (amber), **DROPOUT**, **NO AUDIO** or **MIDI LOST** (red). Touching it does nothing. The song name moves down a little to make room.
+- The status strip text is larger (16 px) and the strip slightly taller.
+
+**What changes for you:** a dropout is no longer shown in red for the rest of the gig; it is red for 10 seconds and amber for a minute. Check the Diagnostics totals or the log after the set.
+
+**To test on the rig:** unplug the Duo: the pill shows NO AUDIO in red. Plug it back: the pill should go green (or amber for a minute if the reconnection caused a dropout).
+
+## 52. An instrument's MIDI channel is always the first setting
+
+On the Edit tab, a node's graph settings (an instrument's **Listens to MIDI channel**, an input or output node's interface channel) are now always listed first, before the node's other settings. Before, the list followed the order the settings were created in, so a VST3 instrument with many settings of its own could push the MIDI channel to the bottom, off the screen. Nothing else about the list changes. (Sections 50 and 51 are on the `fix/plugin-midi-to-instrument` and `fix/stuck-notes` branches.)
+
+## 53. Stage touches act only when you lift on the same button
+
+On the Stage tab, a touch now acts only if your finger goes down and comes up **on the same thing**: a footswitch button, the Previous or Next tile, a node chip, the Tuner button or the tuner display. While your finger is down, that button is drawn pressed (lighter, with a white border); slide off it and the pressed look goes. Lift somewhere else and nothing happens. Before, the touch acted on whatever was under the finger when it lifted, so a finger that slid from a part button onto Next changed the song.
+
+One touch still does what it did; nothing asks for a second touch. If the song changes (by a footswitch) while a finger is down, that touch does nothing.
+
+**What changes for you:** a sloppy tap that ends just outside a button no longer counts.
+
+**To test on the rig:** put a finger on a part button, slide onto the Next tile and lift: nothing happens. Tap Next: the next song, as before. Failure looks like a song change after the slide, or a tap that does nothing.
+
+## 54. A new look, and the Stage tab redrawn for a 1600 x 1000 screen
+
+The designer's mockups (`docs/mockups/`, approved) are now the app's look. Everything is drawing only: no setting, file or MIDI binding changes.
+
+- **One theme for every tab** (`Source/Theme.h`): the mockup's colours, text sizes and spacing, used by a RigBench look for buttons, menus, sliders, switches and tabs. The tab bar is a dark bar with the selected tab raised and underlined in amber. On/off settings are drawn as switches instead of tick boxes. Amber now always means "live" (the playing part, the Tuner while on, a MIDI button that is waiting for a switch); green, amber and red are used only for health, levels and the tuner.
+- **Stage, to `stage-playing.png`:**
+  - Previous and Next tiles with a chevron, the song name in 24 px; the song box with the name in 40 px, the health pill (now 200 x 40, so "DROPOUT 25 s" fits) and "Scene: ... · Song 6 of 24". The **Tuner button stays where it was**, same size.
+  - The footswitch buttons show the switch's label top left (1-8 for now; section 55 lets you set them). **With two rows of buttons, the bottom row is now 60% of the height** (the row used first; the top row 40%). Empty buttons recede: dark, with a dashed outline and no "-". The playing part is amber with a white inner border and the word **PLAYING**, so colour is never the only sign.
+  - **Part names drop the song's name**: a preset stored as "Still into You - Verse" shows as "Verse" (also "<scene name> - "). Display only; the stored names do not change.
+  - Node chips: on = the node's colour, off = dark with an outline.
+  - **Output strips:** 232 px wide for two outputs (108 px each), a dB scale beside each fader (0, -6, -12, -20, -30, -40, -50, Off), a 20 px meter with marks at -6 and -18 dBFS, a 40 x 28 fader cap, the value in 20 px, and a 48 x 48 minimise button (64 px wide when minimised, with the outputs numbered under the meters). **The faders are still linear in dB and still follow your finger** (section 42).
+- The window opens at 1600 x 1000 instead of 1400 x 1000 (it is maximised on stage anyway).
+
+**What changes for you:** the bottom row of footswitch buttons is larger than the top row when there are two rows; part names are shorter. Nothing moves between songs.
+
+**To test on the rig:** look at the Stage tab full screen and compare it with `docs/mockups/stage-playing.png`. Drag each output fader: the cap stays under your finger and the value follows the scale. Minimise and reopen the strips. Look at each other tab for anything unreadable (dark text on dark, clipped labels). Fonts on Windows are a little narrower than in the mockup. Failure looks like a fader whose cap is not where its value is on the scale, or text that cannot be read.
+
+## 55. Footswitch layout and labels on the Setup tab
+
+Your controller is now described once, on the **Setup** tab, in the **Footswitch layout** card (`docs/mockups/setup.png`):
+
+- **Rows** and **Columns** (up to 4 x 8, at most 20 buttons). The Stage buttons are drawn in this shape. This replaces the "Footswitch buttons" count that was on the Setlist tab.
+- **Larger row on Stage**: the bottom row (the default with two rows, section 54), the top row, or all rows the same.
+- **A label for each button**, as printed on the switch. Click the label and type (up to 6 characters, Enter to keep it). **Fill labels** has two quick fills: "1 to 8", and "1-4 top, A-D bottom" for the MIDI Captain (numbers on the upper rows, letters on the bottom row). The default is plain 1 to 8; set "1-4 top, A-D bottom" yourself for the MIDI Captain. The arrow (bank) switches are not RigBench buttons and are left out.
+- **MIDI learn for each button** sits in its cell (click MIDI, press the switch; x clears it). **This moved here from the Setlist tab.** The bindings are the same ones (button n is still `slot:n` in `midi-map.json`), so switches you already learned keep working; nothing is migrated or renamed. A label is only what is drawn: button 5 is button 5 whether it says "5" or "A".
+
+A second card, **Footswitches for the whole rig**, has the Tuner switch (moved from the old Setup row) and Next song / Previous song (the same bindings as the Setlist tab, which keeps its own buttons for them).
+
+The Setlist tab still assigns a scene preset to each button of each song; its rows now show the button labels.
+
+The Setup tab is laid out in three columns of cards: Audio device, Master output volume and Switching times; Footswitch layout and the rig's switches; the MIDI monitor. The audio device selector scrolls inside its card if it needs more room.
+
+**Stored in** `settings.json` as `"footswitch": {"rows", "columns", "largerRow", "labels"}`. `"slots"` (the number of buttons) is still written, so an older build reads the right count; if `"footswitch"` is missing (a settings file from before), the old count is used in the shape the Stage tab always drew it.
+
+**To test on the rig:** on Setup, choose 2 rows x 4 columns and press "1-4 top, A-D bottom": the Stage tab shows 1-4 above and A-D below, the bottom row larger. Press each MIDI Captain switch: the right Stage button acts (they were learned before and should still be). Learn one again from its Setup cell to check learning there. Failure looks like a switch that no longer works after this update (please send `midi-map.json`).
+
+## 56. Guitar tags: badges, and a warning when the guitar changes
+
+The `[HB]` / `[P90]` at the end of a song's name now has its own list on the **Setup** tab, **Guitar tags**, instead of being fixed in the code:
+
+- Each tag has the **tag** as typed at the end of the setlist entry's name (`[HB]`), the **badge** text (`HB`), a **colour** (`#8A6FD1`), and the **guitar** it means (for you; not drawn on Stage). Change a field and press Enter (or click elsewhere) to keep it; **+ Add tag** adds one; **x** removes one (the setlist names are not changed).
+- The list starts with your two: `[HB]` purple, Les Paul (humbuckers), and `[P90]` teal, Tele (P-90s). **With no tags at all, nothing is drawn and nothing is warned about.** Tags are matched only at the end of the name, ignoring case and spaces.
+- **Badges** replace the tag text: on the Stage tab in the song box (top left) and on the Previous and Next tiles, and in the Setlist tab's list. The stored names are unchanged.
+- **Guitar change warning**: when the previous or next song has a different tag from the current one, its tile gets an amber border and "Guitar change: HB". There is no warning when either song has no tag. The switch **Warn on Next / Previous when the guitar changes** turns it off.
+
+**Stored in** `settings.json` as `"guitarTags": {"warnOnChange", "tags": [{"tag", "badge", "colour", "guitar"}]}`. A settings file without it gets the two defaults above.
+
+**To test on the rig:** step through the setlist: each song's badge matches its guitar, the side tiles warn exactly where the guitar changes. On Setup, change P90's colour: Stage and the Setlist follow. Failure looks like a tag still shown as text in a name, or a warning between two songs on the same guitar.
+
+## 57. A part or song that is still loading says so
+
+Before, pressing a part button showed nothing until the part was playing; on a slow change (a capture or plugin to load) the screen still showed the old part as if nothing had happened.
+
+- **Part buttons.** The button you pressed gets an amber border, a ring and **Loading...** until the rig reports that part as playing; then it turns amber with PLAYING as before. The part that was playing keeps PLAYING until then, so the screen never claims something that is not playing yet (`docs/mockups/stage-loading-and-warning.png`).
+- **Songs.** After Previous / Next (on Stage or a footswitch), the song box shows **Loading...** in place of the scene line until the new song's first part is playing.
+- **If it has not arrived after 3 seconds**, the button (or song box) shows **Not loaded** in red for 5 seconds, and the event log gets "Part change not confirmed after 3 s: button C (...)" or "Song change not confirmed after 3 s: ...". The usual cause is a setlist entry or button that points at a preset the scene does not have (the status strip says which). If it does arrive later (a very slow load), the red clears at once and the log says how long it took.
+- The ring does not spin: nothing on the Stage tab is animated.
+
+**What changes for you:** nothing in what the buttons do; only what they show while a change is on its way.
+
+**To test on the rig:** press a part: a short "Loading..." (it may be too quick to see on parts that load nothing). Change song with Next: the song box shows Loading until the song is ready. To see "Not loaded", assign a button to a preset, then delete that preset on the Edit tab and press the button. Failure looks like Loading that never goes away, or "Not loaded" on a part that is in fact playing.
+
+## 58. The tuner display, redrawn
+
+The tuner on the Stage tab looks like `docs/mockups/stage-tuner.png` and `stage-tuner-in-tune.png`. It behaves exactly as before (section 36): the outputs are muted, and a touch on it, the tuner switch or a part change leaves it.
+
+- A top line you can read standing up: an amber **TUNER** label with a tuning-fork sign, a muted-speaker sign and **Outputs muted**, and how to leave.
+- The note is larger. The scale has **FLAT** and **SHARP** at its ends, labelled ticks every 10 cents (-50 to +50), a green band for 3 cents either side and an amber band for 10.
+- The reading says which way to turn: "8 cents flat · tune up" with an arrow, or "6 cents sharp · tune down". Within 3 cents it says **In tune** (before, only at exactly 0) and a thick green border goes round the whole display, so it can be read at a glance.
+
+**To test on the rig:** turn the tuner on and tune a string from flat to sharp: the needle, the colours and the words follow, and the green border appears when the string is in tune. Failure looks like a needle on the wrong side of the scale, or "tune up" on a sharp string.
+
+## 59. No more automatic MIDI addresses: only what you learn responds
+
+**Behaviour change (your answer of 2026-12-01).** Until now, every node and setting in a scene was given a MIDI CC number automatically (CC 20-59 for node on/off, 60-99 for settings and preset selectors, 100-119 for other switches), so a controller sending one of those numbers on the rig's channel changed something even if you never learned it. From this version:
+
+- **Nothing new is given an address.** A node or setting you add has no MIDI binding until you learn one (click its MIDI button, press the switch).
+- **Learned bindings are marked** in the scene file (`"learned": true`), so they can be told apart from now on. Footswitch buttons, Next/Previous and the Tuner switch (in `midi-map.json`) were always learned and are unchanged.
+- **Entries already in your scene files are kept, and still work.** An automatic address and one you learned on the rig's channel look exactly the same in the file (same channel, same kind of number, same description), so the app cannot tell which ones you meant, and it does not delete or switch off anything of yours. The readable map (`Documents\RigBench\scenes\<scene>.midi-map.txt`) now marks each such older entry with `*`. Any MIDI button on the Edit tab that shows a CC number has a binding; **x** beside it clears it.
+
+**To test on the rig:** add a new node to a scene: its MIDI button says "MIDI" (no number). Learn one setting, then open the scene's `.midi-map.txt`: the learned line has no `*`, the older ones do. Press every MIDI Captain switch with the MIDI monitor open: each does only what you learned. Failure looks like a switch doing something you never learned (note the line in the MIDI monitor).
+
+**Question for you:** should the app switch off the older `*` entries (the ones from before this version) so that only bindings learned from now on respond? That would also switch off any binding you learned before this version, which you would then learn again. Until you say, they stay as they are.
+
+## 60. The Play tab is hidden (switch it back on in Setup)
+
+You do not use the Play tab, so it is no longer in the tab bar: the tabs are **Stage, Edit, Setlist, Setup, Diagnostics**. Nothing is deleted. To bring it back, switch on **Setup > Display > Show the Play tab**; it appears first in the tab bar again, as before. The choice is kept in `settings.json` (`"showPlayTab"`, off when missing).
+
+**What changes for you:** the Play tab is not there by default. The app still opens on the Stage tab (or Edit when there is no setlist).
+
+**To test on the rig:** the tab bar starts with Stage. Switch "Show the Play tab" on: Play appears, works as before, and is still there after a restart. Switch it off while on another tab: you stay where you are.
+
+## 61. Start with Windows, and restart after a crash (opt-in)
+
+Your answer: yes, if possible. **Setup > Display and start-up > Start RigBench when Windows starts, and restart it after a crash.** It is **off** until you switch it on. Kept in `settings.json` (`"autoStart"`).
+
+When it is on:
+- **At login**, Windows starts RigBench. This is a value named `RigBench` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` holding the path of the `RigBench.exe` you are running; it is rewritten at every start, so a rebuilt exe is still the one started. Turning the switch off removes it. (You can also see it in Task Manager > Startup apps.)
+- **After a crash or a hang**, Windows' own Application Restart starts RigBench again. Windows does this only if RigBench had been running for at least 60 seconds, so a crash at startup cannot loop. The event log then says "Started again by Windows after a crash or hang", and as before (sections 44 and 46) the crash is reported and the rig comes back on the song and part you were playing.
+- Not after a Windows update or reboot: the login start covers those.
+
+There is no second program and no watchdog: both are Windows features. On other systems the switch is greyed out.
+
+**Honest status:** the Windows part could not be compiled here (the checks run on Linux). It was syntax-checked only against a stand-in for the JUCE and Windows declarations, with a Windows compiler target; the real check is the Windows build. Whether Windows shows a "RigBench stopped working" box before restarting depends on Windows' error reporting settings; it should restart either way.
+
+**To test on the rig:** switch it on. Sign out of Windows and in again: RigBench starts (on the Stage tab at your last song). Ending RigBench in Task Manager is **not** a crash, so Windows will not restart it then; the restart can only be seen after a real crash or hang that happens more than a minute after start (note in the event log whether "Started again by Windows" appears if one ever happens). Switch it off and sign out and in: RigBench does not start. Failure looks like RigBench not starting at login with the switch on, or an entry in Startup apps after the switch is off.
+## 50. A plugin's MIDI reaches the instrument it is connected to
+
+A plugin that turns guitar into MIDI, such as Jam Origin MIDI Guitar 3, can now play a VST3 instrument through the connection in the scene: connect the plugin's node to the instrument's node (as with audio) and the notes it makes go straight to the instrument. No virtual MIDI port is needed.
+
+- Before, a connection carried audio only and the plugin's notes were thrown away, so the instrument never heard them whatever the channel settings. The workaround was to send them out through a virtual MIDI port (PaintAudio MIDI) and back into RigBench's MIDI input; that still works.
+- The notes keep their own MIDI channel and timing. The instrument's **Listens to MIDI channel** setting does not filter them: it only applies to notes from MIDI controllers.
+- They only go through a connection that is on, and only while the plugin's node is on, so a scene preset can switch them on and off like any connection.
+- **Use one route, not both.** If Jam still sends to the PaintAudio port as well, the instrument hears each note twice (once through the connection, once through the MIDI input, if it listens on that channel). Turn Jam's MIDI output port off, or set the instrument to listen to a channel Jam does not send on.
+- Notes from a connection are never taken by a footswitch binding, unlike notes arriving at the MIDI input.
+
+If the instrument stays silent, check in Jam's settings that its plugin MIDI output is enabled (the plugin has to hand its notes to the host, not only to a MIDI port).
+
+## 51. No stuck notes from the instruments, and an All notes off footswitch
+
+A note that never stops happens when an instrument hears a note-on but never the matching note-off. RigBench had several ways to lose a note-off; they are closed now:
+- **An instrument switched off while a note was held** (by a part change or a footswitch). The note-off arrived while it was off and never reached the plugin; switching it back on only reset the plugin, which not every plugin takes as "stop all notes". Now each instrument keeps track of the notes it is sounding, and when it is switched off it sends a note-off for each one, lifts the sustain pedal and sends All Notes Off, so the release fades out with the node.
+- **Its listening channel changed while a note was held** (README section 42): the old channel's note-off no longer got through. The held notes are now released when the channel changes.
+- **A block in which the plugin could not run** (for a moment while it is swapped or its window reads it): that block's MIDI was thrown away. It is now kept and given to the plugin in the next block, 2.7 ms later.
+
+**All notes off footswitch.** On the Setup tab, in **Footswitches for the whole rig**: click **MIDI** beside **All notes off** and press a switch. Pressing it makes every instrument in the scene stop all its notes and lift its sustain pedal, on all 16 channels. It is written to the event log. Nothing is bound until you learn it.
+
+A note can still stick if the note-off never reaches RigBench at all: for example Jam Origin losing track of a string, or a MIDI cable or virtual port dropping a message. That is what the footswitch is for.
