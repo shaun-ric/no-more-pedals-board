@@ -2220,8 +2220,8 @@ void MainComponent::timerCallback()
     graphView.refresh();
     setlistPanel.refresh();
 
-    // The graph changed (or a different scene was selected): rebuild the controls and meters, and
-    // give anything new its default MIDI address.
+    // The graph changed (or a different scene was selected): rebuild the controls and meters, and rewrite the
+    // scene's readable MIDI map (no automatic addresses any more, README section 59).
     {
         const int graphRevision = rig.graph().revision();
         const juce::String scene = sceneManager.currentSceneId();

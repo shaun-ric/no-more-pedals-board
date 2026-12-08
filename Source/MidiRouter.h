@@ -17,17 +17,14 @@
 
 // Turns incoming MIDI into rig commands.
 //
-// Each scene has its own MIDI bindings, saved in the scene file: default addresses for every node and
-// setting in the scene's graph (added as nodes are added, and never renumbered), plus anything learned.
+// Each scene has its own MIDI bindings, saved in the scene file. Since README section 59 these are only the
+// bindings the owner learns (marked "learned": true). Versions before that also gave every node and setting an
+// automatic address (CC 20-59 node on/off and toggle, 60-99 numeric settings and preset selectors, 100-119 other
+// on/off settings); entries saved then are kept and still work, because an automatic one cannot be told from one
+// learned on the rig's channel. The readable map marks them with *.
 //
 // Everything shares ONE MIDI channel (the "channel" setting in midi-map.json, default 1), so other devices
-// can keep their own channels. The default addresses, told apart by CC number:
-//   CC  20 to  39   node n on (64 or more) or off
-//   CC  40 to  59   toggle node n (any value of 64 or more, so a release is ignored)
-//   CC  60 to  99   numeric settings (0 to 127 spanning the range), and the preset selectors
-//   CC 100 to 109   other on/off settings (set), CC 110 to 119 the same settings (toggle)
-// A block that fills up spills into the next free number from 1 to 119 (never 0 or 32). A preset
-// selector takes the CC value as the preset's slot number.
+// can keep their own channels. A preset selector takes the CC value as the preset's slot number.
 //
 // A Program Change on that channel selects the scene that has that program number. Messages that arrive
 // while a scene is being selected wait, and are applied afterwards in order, so they never land on the old scene.
@@ -40,8 +37,8 @@ public:
     // something to tell the user, and the result is false only on a real error.
     bool loadOrCreate (const juce::File& mapFile, juce::String& notice);
 
-    // Gives every node and setting in the current graph a default address in the current scene, if it has
-    // none, and writes a readable copy. Call it whenever the graph changes (message thread).
+    // Writes the readable copy of the current scene's bindings (no address is given out automatically any more,
+    // README section 59). Call it whenever the graph changes (message thread).
     void ensureDefaults (const juce::File& printableFile);
 
     // The scene's own MIDI bindings and program number (message thread). The file is created if it does
@@ -95,6 +92,7 @@ private:
         bool isNote = false;
         int channel = 1;
         int number = 0;
+        bool learned = false;   // learned by the owner; false for entries saved before README section 59
         juce::String text;
     };
 

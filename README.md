@@ -653,3 +653,15 @@ The tuner on the Stage tab looks like `docs/mockups/stage-tuner.png` and `stage-
 - The reading says which way to turn: "8 cents flat · tune up" with an arrow, or "6 cents sharp · tune down". Within 3 cents it says **In tune** (before, only at exactly 0) and a thick green border goes round the whole display, so it can be read at a glance.
 
 **To test on the rig:** turn the tuner on and tune a string from flat to sharp: the needle, the colours and the words follow, and the green border appears when the string is in tune. Failure looks like a needle on the wrong side of the scale, or "tune up" on a sharp string.
+
+## 59. No more automatic MIDI addresses: only what you learn responds
+
+**Behaviour change (your answer of 2026-12-01).** Until now, every node and setting in a scene was given a MIDI CC number automatically (CC 20-59 for node on/off, 60-99 for settings and preset selectors, 100-119 for other switches), so a controller sending one of those numbers on the rig's channel changed something even if you never learned it. From this version:
+
+- **Nothing new is given an address.** A node or setting you add has no MIDI binding until you learn one (click its MIDI button, press the switch).
+- **Learned bindings are marked** in the scene file (`"learned": true`), so they can be told apart from now on. Footswitch buttons, Next/Previous and the Tuner switch (in `midi-map.json`) were always learned and are unchanged.
+- **Entries already in your scene files are kept, and still work.** An automatic address and one you learned on the rig's channel look exactly the same in the file (same channel, same kind of number, same description), so the app cannot tell which ones you meant, and it does not delete or switch off anything of yours. The readable map (`Documents\RigBench\scenes\<scene>.midi-map.txt`) now marks each such older entry with `*`. Any MIDI button on the Edit tab that shows a CC number has a binding; **x** beside it clears it.
+
+**To test on the rig:** add a new node to a scene: its MIDI button says "MIDI" (no number). Learn one setting, then open the scene's `.midi-map.txt`: the learned line has no `*`, the older ones do. Press every MIDI Captain switch with the MIDI monitor open: each does only what you learned. Failure looks like a switch doing something you never learned (note the line in the MIDI monitor).
+
+**Question for you:** should the app switch off the older `*` entries (the ones from before this version) so that only bindings learned from now on respond? That would also switch off any binding you learned before this version, which you would then learn again. Until you say, they stay as they are.

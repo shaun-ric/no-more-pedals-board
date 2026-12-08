@@ -6,14 +6,6 @@
 
 namespace
 {
-    constexpr int firstCc = 1;     // CC 0 and 32 are bank select, kept free for scenes
-    constexpr int lastCc = 119;    // 120 and above are channel mode messages
-
-    // Blocks of CC numbers, so the functions stay apart on a single channel.
-    constexpr int nodeSetBase = 20, nodeToggleBase = 40, blockSize = 20;
-    constexpr int numericFirst = 60, numericLast = 99;
-    constexpr int otherSetFirst = 100, otherToggleFirst = 110, otherBlockSize = 10;
-
     constexpr int mapVersion = 3;
 }
 
@@ -120,6 +112,7 @@ bool MidiRouter::loadOrCreate (const juce::File& mapFile, juce::String& notice)
                 b.channel = (int) e.getProperty ("channel", juce::var (1));
                 b.number = (int) e.getProperty ("number", juce::var (0));
                 b.mode = Mode::Set;
+                b.learned = true;   // global bindings are only ever learned
                 b.text = describe (b);
 
                 if (isGlobalTarget (b.param))
@@ -162,146 +155,19 @@ void MidiRouter::saveGlobal()
     Library::safeWrite (mapFile, juce::JSON::toString (juce::var (o)), true);
 }
 
+// Since README section 59 no address is given out automatically: only learned bindings are added (owner's answer,
+// 2026-12-01). This keeps the descriptions current and writes the readable copy. Entries saved by earlier versions
+// are kept and still work: an automatic one cannot be told from one learned on the rig's channel, so none is
+// dropped without the owner's say; the readable copy marks them.
 void MidiRouter::ensureDefaults (const juce::File& printableFile)
 {
     const int channel = globalChannel.load();
     auto& list = sceneBindings;
-    const auto sizeBefore = list.size();
-
-    auto hasBinding = [&list] (const std::string& id, Mode mode)
-    {
-        for (const auto& b : list)
-            if (b.param == id && b.mode == mode)
-                return true;
-        return false;
-    };
-
-    auto isUsed = [this, &list, channel] (int cc)
-    {
-        for (const auto& b : list)
-            if (! b.isNote && b.channel == channel && b.number == cc)
-                return true;
-        for (const auto& b : globalBindings)
-            if (! b.isNote && b.channel == channel && b.number == cc)
-                return true;
-        return false;
-    };
-
-    // The preferred number if it is free and in range, else the first free number in the block,
-    // else the first free number anywhere in the allowed range. -1 if everything is taken.
-    auto allocate = [&isUsed] (int first, int last, int preferred) -> int
-    {
-        if (preferred >= first && preferred <= last && ! isUsed (preferred))
-            return preferred;
-
-        for (int cc = first; cc <= last; ++cc)
-            if (! isUsed (cc))
-                return cc;
-
-        for (int cc = firstCc; cc <= lastCc; ++cc)
-            if (cc != 32 && ! isUsed (cc))
-                return cc;
-
-        return -1;
-    };
-
-    auto addBinding = [&list, channel] (const std::string& id, Mode mode, int cc)
-    {
-        if (cc < 0)
-            return;
-
-        Binding b;
-        b.param = id;
-        b.mode = mode;
-        b.channel = channel;
-        b.number = cc;
-        list.push_back (b);
-    };
-
-    const auto nodes = rig.graph().nodes();
-    std::set<std::string> liveGroups;
-    for (const auto& n : nodes)
-        liveGroups.insert (n->id());
-    for (const auto& e : rig.graph().edges())
-        liveGroups.insert ("edge:" + e.from + ">" + e.to);
-    liveGroups.insert ("rig");
-
-    std::set<const Param*> activeParams;
-    int nodeIndex = 0;
-
-    for (const auto& node : nodes)
-    {
-        Param* active = node->activeParam();
-        activeParams.insert (active);
-
-        if (! hasBinding (active->id, Mode::Set))
-            addBinding (active->id, Mode::Set, allocate (nodeSetBase, nodeSetBase + blockSize - 1, nodeSetBase + nodeIndex));
-
-        if (! hasBinding (active->id, Mode::Toggle))
-            addBinding (active->id, Mode::Toggle, allocate (nodeToggleBase, nodeToggleBase + blockSize - 1, nodeToggleBase + nodeIndex));
-
-        ++nodeIndex;
-    }
-
-    for (auto* p : rig.params().all())
-    {
-        if (p->hidden || p->customUi || p->structural || activeParams.count (p) > 0 || liveGroups.count (p->nodeId) == 0)
-            continue;
-
-        const bool isEdgeLevel = p->nodeId.rfind ("edge:", 0) == 0 && p->kind == ParamKind::Number;
-        if (isEdgeLevel)
-            continue;   // connection levels can be learned when wanted
-
-        if (p->kind == ParamKind::Number)
-        {
-            if (! hasBinding (p->id, Mode::Set))
-                addBinding (p->id, Mode::Set, allocate (numericFirst, numericLast, -1));
-        }
-        else
-        {
-            int setCc = -1;
-            if (! hasBinding (p->id, Mode::Set))
-            {
-                setCc = allocate (otherSetFirst, otherSetFirst + otherBlockSize - 1, -1);
-                addBinding (p->id, Mode::Set, setCc);
-            }
-
-            if (! hasBinding (p->id, Mode::Toggle))
-            {
-                const int preferred = setCc >= 0 ? otherToggleFirst + (setCc - otherSetFirst) : -1;
-                addBinding (p->id, Mode::Toggle, allocate (otherToggleFirst, otherToggleFirst + otherBlockSize - 1, preferred));
-            }
-        }
-    }
-
-    // Preset selectors: one for each node that has settings, and one for the scene preset.
-    for (const auto& node : nodes)
-    {
-        bool hasSettings = false;
-        for (auto* p : rig.params().all())
-            if (p->nodeId == node->id() && p != node->activeParam() && ! p->hidden && ! p->structural)
-            {
-                hasSettings = true;
-                break;
-            }
-
-        const std::string target = "preset:" + node->id();
-        if (hasSettings && ! hasBinding (target, Mode::Set))
-            addBinding (target, Mode::Set, allocate (numericFirst, numericLast, -1));
-    }
-
-    if (! hasBinding ("scenepreset", Mode::Set))
-        addBinding ("scenepreset", Mode::Set, allocate (numericFirst, numericLast, -1));
 
     for (auto& b : list)
         if (b.text.isEmpty())
             b.text = describe (b);
 
-    if (list.size() != sizeBefore)
-    {
-        rebuildTable();
-        saveScene();
-    }
 
     // A readable copy to print and program the controller from.
     std::vector<Binding> sorted = list;
@@ -314,12 +180,14 @@ void MidiRouter::ensureDefaults (const juce::File& printableFile)
     juce::String text;
     text << "RigBench MIDI map for the scene \"" << sceneName << "\"\n"
          << "Everything uses MIDI channel " << channel << ". Change \"channel\" in midi-map.json to move it all.\n"
-         << "Edit an entry's number in the scene file to move it, or delete an entry to unbind it.\n"
-         << "Settings added later are given new numbers at the end. Existing numbers never change.\n\n";
+         << "Only learned bindings are added: nothing is given an address automatically any more.\n"
+         << "Entries marked * were saved by an earlier version: each is either an automatic address or one you learned\n"
+         << "before learned bindings were marked. They still work. Clear one on the Edit tab, or delete it from the scene file.\n\n";
 
     for (const auto& b : sorted)
         text << (b.channel != channel ? "Ch " + juce::String (b.channel) + "  " : juce::String())
-             << (b.isNote ? "Note " : "CC   ") << juce::String (b.number).paddedLeft (' ', 3) << "   " << b.text << "\n";
+             << (b.isNote ? "Note " : "CC   ") << juce::String (b.number).paddedLeft (' ', 3) << (b.learned ? "    " : "  * ")
+             << b.text << "\n";
 
     printableFile.getParentDirectory().createDirectory();
     Library::safeWrite (printableFile, text);
@@ -732,6 +600,7 @@ void MidiRouter::loadScene (const juce::File& file)
                     b.channel = (int) e.getProperty ("channel", juce::var (1));
                     b.number = (int) e.getProperty ("number", juce::var (0));
                     b.mode = e.getProperty ("mode", juce::var ("set")).toString() == "toggle" ? Mode::Toggle : Mode::Set;
+                    b.learned = (bool) e.getProperty ("learned", juce::var (false));
 
                     b.text = e.getProperty ("description", juce::var()).toString();
                     if (b.text.isEmpty())
@@ -765,6 +634,8 @@ void MidiRouter::saveScene()
         o->setProperty ("number", b.number);
         o->setProperty ("mode", b.mode == Mode::Toggle ? "toggle" : "set");
         o->setProperty ("description", b.text);
+        if (b.learned)
+            o->setProperty ("learned", true);   // learned by the owner (README section 59); older entries have no mark
         entries.add (juce::var (o));
     }
 
@@ -858,6 +729,7 @@ void MidiRouter::finishLearn (bool isNote, int channel, int number)
     nb.channel = channel;
     nb.number = number;
     nb.mode = asToggle ? Mode::Toggle : Mode::Set;
+    nb.learned = true;
     nb.text = describe (nb);
 
     if (isGlobalTarget (id))

@@ -22,6 +22,7 @@ Instrument MIDI channel setting, linear-in-dB master faders that follow the poin
 - README 56: guitar tags from settings (badges on Stage and Setlist, guitar-change warning).
 - README 57: pending state on part buttons and the song box (3 s timeout, "Not loaded" 5 s, event log).
 - README 58: tuner display redrawn to the mockup (no behaviour change; "In tune" within 3 cents).
+- README 59: no automatic MIDI CC addresses; learned scene bindings marked "learned": true; older unmarked entries kept (owner to decide).
 
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.
