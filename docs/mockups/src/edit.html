@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<!-- RigBench Edit tab mockup, 1600x1000: scene bar rows, graph (Still into You scene, part B) and the
+     selected node's settings, in the unified look with drawn node-type icons. Rows and sizes follow
+     MainComponent::resized (tabEdit) and NodesPanel::layout. Self-contained. -->
+<html><head><meta charset="utf-8"><title>RigBench Edit</title>
+<style>
+:root{
+  --bg:#101214; --surface:#1B1E22; --raised:#2A2E34; --line:#3A3D42;
+  --text:#F2F2F2; --textDim:#B8BCC2; --textOff:#6A6F76;
+  --live:#D9822B; --ok:#3FD06A; --warn:#E0B030; --danger:#E05A4A; --select:#4A90D9; --bound:#2A6B5A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden;background:var(--bg);font-family:Verdana,"DejaVu Sans",sans-serif;color:var(--text);font-size:14px}
+.abs{position:absolute}
+.combo{position:absolute;height:30px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;padding:0 10px;justify-content:space-between;white-space:nowrap;overflow:hidden}
+.combo::after{content:"";width:8px;height:8px;border-right:2px solid var(--textDim);border-bottom:2px solid var(--textDim);transform:rotate(45deg) translateY(-3px);flex:none;margin-left:8px}
+.btn{position:absolute;height:30px;background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:0 10px;white-space:nowrap;font-size:14px}
+.btn.bound{background:var(--bound)}
+.btn.danger{background:transparent;box-shadow:inset 0 0 0 1px var(--danger);color:#F0A097}
+.lbl{position:absolute;display:flex;align-items:center;white-space:nowrap}
+.node{position:absolute;border-radius:9px;display:flex;align-items:center;gap:8px;padding:0 30px 0 10px}
+.node .t{font-weight:bold;font-size:13px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.node .s{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+.pw{position:absolute;right:8px;top:8px;width:18px;height:18px}
+.chk{width:18px;height:18px;border-radius:4px;border:2px solid var(--textDim);flex:none;display:flex;align-items:center;justify-content:center}
+.chk.on{background:var(--select);border-color:var(--select)}
+.chk.on::after{content:"";width:5px;height:9px;border-right:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(45deg) translate(-1px,-1px)}
+.slider{position:absolute;height:26px}
+.slider .tr{position:absolute;left:0;right:84px;top:10px;height:6px;border-radius:3px;background:var(--line)}
+.slider .fill{position:absolute;left:0;top:10px;height:6px;border-radius:3px;background:var(--textDim)}
+.slider .cap{position:absolute;top:2px;width:14px;height:22px;border-radius:4px;background:var(--raised);border:1px solid #5B6066}
+.slider .v{position:absolute;right:0;top:0;width:76px;height:26px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:13px}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const root=document.getElementById('root');
+function el(x,y,w,h,css,html,cls){const d=document.createElement('div');d.className=cls||'abs';
+  d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`+(css||'');if(html!==undefined)d.innerHTML=html;root.appendChild(d);return d;}
+function tabs(selected){const names=['Stage','Edit','Setlist','Setup','Diagnostics'];
+  el(10,10,1580,44,'background:var(--surface);border-radius:6px');
+  names.forEach((n,i)=>{const x=10+i*164,sel=n===selected;
+    el(x,10,160,44,`background:${sel?'var(--raised)':'transparent'};border-radius:6px 6px 0 0;font:bold 16px Verdana,"DejaVu Sans",sans-serif;color:${sel?'var(--text)':'var(--textDim)'};display:flex;align-items:center;justify-content:center`,n);
+    if(sel) el(x,50,160,4,'background:var(--live)');});}
+function status(level,l,m,r){const bg=level===2?'#5A1F1F':level===1?'#5A4515':'#1F3A2A';
+  el(10,958,1580,32,`background:${bg};border-radius:5px;font-size:16px;color:rgba(255,255,255,.92);display:grid;grid-template-columns:1fr 1.7fr 1fr;align-items:center;padding:0 10px;white-space:nowrap`,
+    `<div>${l}</div><div style="text-align:center">${m}</div><div style="text-align:right">${r}</div>`);}
+
+const I = {
+  amp:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6 10h12M6 13h12M6 16h12"/></svg>`,
+  ir:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="${c}"/></svg>`,
+  comp:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v7M8.5 6 12 9.5 15.5 6M12 22v-7M8.5 18 12 14.5 15.5 18M3 12h18"/></svg>`,
+  gate:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M4 21V5M20 21V5M4 9h16M8 9v6M12 9v6M16 9v6"/></svg>`,
+  delay:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}"><circle cx="5" cy="12" r="3.6"/><circle cx="13" cy="12" r="2.6"/><circle cx="19.5" cy="12" r="1.7"/></svg>`,
+  eq:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 3v18M12 3v18M18 3v18"/><rect x="3.5" y="13" width="5" height="3" rx="1" fill="${c}"/><rect x="9.5" y="6" width="5" height="3" rx="1" fill="${c}"/><rect x="15.5" y="10" width="5" height="3" rx="1" fill="${c}"/></svg>`,
+  midi:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><circle cx="12" cy="12" r="9.5"/><g fill="${c}" stroke="none"><circle cx="6.5" cy="12" r="1.5"/><circle cx="17.5" cy="12" r="1.5"/><circle cx="8.2" cy="7.8" r="1.5"/><circle cx="15.8" cy="7.8" r="1.5"/><circle cx="12" cy="6.2" r="1.5"/></g><path d="M10 18h4"/></svg>`,
+  inp:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h11M10 8l4 4-4 4"/><path d="M17 4v16"/><rect x="17" y="8" width="4" height="8" rx="1"/></svg>`,
+  out:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="4" height="8" rx="1"/><path d="M7 4v16"/><path d="M10 12h11M17 8l4 4-4 4"/></svg>`,
+  power:(c,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"><path d="M7 6.5a8 8 0 1 0 10 0"/><path d="M12 3v8"/></svg>`,
+};
+
+tabs('Edit');
+
+// ---- scene bar (rows of 30, as today) -------------------------------------------------------------------------
+el(10,62,110,30,'','Scene','lbl');
+el(120,62,1580-110-252,30,'','Still into You','combo');
+el(1590-252,62,120,30,'','Delete scene','btn danger');
+el(1590-120,62,120,30,'','New scene...','btn');
+el(10,98,110,30,'','Scene preset','lbl');
+el(120,98,1590-120-24-4-96-6-120-6-120-6,30,'','Still into You - Pre-chorus + chorus + SY','combo');
+el(1590-24-4-96-6-120-6-120,98,120,30,'','Delete','btn danger');
+el(1590-24-4-96-6-120,98,120,30,'','Save...','btn');
+el(1590-24-4-96,98,96,30,'','MIDI','btn');
+el(10,134,110,30,'','Recall preset','lbl');
+el(1590-24-4-160,134,160,30,'','Ch1 CC40','btn bound'); el(1590-24,134,24,30,'','x','btn');
+el(10,174,130,30,'','Add node...','btn');
+el(146,174,130,30,'','Connect...','btn');
+el(282,174,120,30,'','Reset layout','btn');
+el(414,174,1170,30,'color:#8A8F96;font-size:13px','Click to select.&nbsp; Drag a box to place it.&nbsp; Power button: on/off.&nbsp; Drag from a right dot to connect; drag a wire\'s arrow end to move it, or into empty space to break it.','lbl');
+
+// ---- graph ------------------------------------------------------------------------------------------------------
+const G={x:10,y:210,w:1580,h:408};
+el(G.x,G.y,G.w,G.h,'background:#15171A;border-radius:8px');
+const NW=176, NH=60, colX=c=>G.x+16+c*196, CY=G.y+200, rowY=(r)=>CY-NH/2+r*90;   // positions as dragged and saved by the owner
+const N={
+ in1:{c:0,r:0,n:1,name:'Guitar in',sub:'input',type:'inp',col:'#6D8CAE',on:true},
+ in2:{c:6,r:1,n:1,name:'SY-200 in',sub:'input',type:'inp',col:'#6D8CAE',on:true},
+ sy:{c:0,r:1,n:1,name:'SY-200 patch',sub:'midiout',type:'midi',col:'#7A7A7A',on:true},
+ gate:{c:1,r:0,n:1,name:'Gate',sub:'gate',type:'gate',col:'#C9514D',on:true},
+ comp:{c:2,r:0,n:1,name:'Compressor',sub:'compressor',type:'comp',col:'#D1B640',on:true},
+ amp1:{c:3,r:-1,n:1,name:'AC30 Top Boost V3 bright',sub:'SLAMMIN_VOX_AC30_TB_V3_TC0_B4_T7_BRIGHT_S.nam',type:'amp',col:'#D9822B',on:false},
+ amp2:{c:3,r:0,n:1,name:'AC30 Top Boost V7 noon',sub:'SLAMMIN_VOX_AC30_TB_V7_TC0_B5_T5_NOON_S.nam',type:'amp',col:'#D9822B',on:true,sel:true},
+ amp3:{c:3,r:1,n:1,name:'Marshall JCM800 2203',sub:'JCM800 2203 - P5 B5 M5 T5 MV5 G9 - AZG - 700.nam',type:'amp',col:'#D9822B',on:true},
+ eq:{c:4,r:0,n:1,name:'Tone EQ',sub:'eq3',type:'eq',col:'#C9A227',on:true},
+ delay:{c:5,r:0,n:1,name:'Delay',sub:'delay',type:'delay',col:'#2FB5B0',on:true},
+ ir:{c:6,r:-1,n:1,name:'Cab: AC30 2x12 Blue - 57',sub:'TF 64 AC30 2X12 BLUE - 57 R121 70-30.wav',type:'ir',col:'#8A6FD1',on:true},
+ out1:{c:7,r:-1,n:1,name:'FOH out',sub:'output',type:'out',col:'#AE8A6D',on:true},
+ out2:{c:7,r:0,n:1,name:'Stage out',sub:'output',type:'out',col:'#AE8A6D',on:true},
+};
+for(const k in N){const n=N[k]; n.x=colX(n.c); n.y=rowY(n.r);}
+// the scene's own nodes column 7 sits at the right edge
+const E=[['in1','gate',1],['gate','comp',1],['comp','amp1',0],['comp','amp2',1],['comp','amp3',.6],['amp1','eq',0],['amp2','eq',1],['amp3','eq',.6],
+ ['eq','delay',1],['delay','ir',1],['ir','out1',1],['delay','out2',1],['in2','out1',.75],['in2','out2',.75]];
+let svg=`<svg width="1600" height="1000" style="position:absolute;left:0;top:0">`;
+E.forEach(([a,b,on])=>{
+  const A=N[a],B=N[b]; const x0=A.x+NW, y0=A.y+NH/2, x1=B.x-2, y1=B.y+NH/2, dx=Math.max(30,Math.abs(x1-x0)*.5);
+  const d=`M${x0} ${y0} C${x0+dx} ${y0} ${x1-dx} ${y1} ${x1} ${y1}`;
+  if(on>0){ svg+=`<path d="${d}" fill="none" stroke="${A.col}" stroke-opacity="${on}" stroke-width="3.5" stroke-linecap="round"/>`;
+            svg+=`<path d="M${x1} ${y1} l-9 -5 v10 z" fill="${A.col}"/>`; }
+  else { svg+=`<path d="${d}" fill="none" stroke="#5B6066" stroke-width="1.6" stroke-dasharray="6 5"/>`;
+         svg+=`<path d="M${x1} ${y1} l-9 -5 v10 z" fill="#5B6066"/>`; }
+});
+svg+='</svg>'; root.insertAdjacentHTML('beforeend',svg);
+for(const k in N){const n=N[k];
+  const fg=n.on?'#000':'#868B92';
+  const css=n.on?`background:${n.col};box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)`:`background:#1E2125;box-shadow:inset 0 0 0 1.5px #3A3D42`;
+  const d=el(n.x,n.y,NW,NH,css+(n.sel?';outline:3px solid #4A90D9;outline-offset:2px':''),
+    `<div style="flex:none">${I[n.type](n.on?'#000':'#6A6F76',20)}</div><div style="min-width:0;color:${fg}"><div class="t">${n.name}</div><div class="s">${n.sub}</div></div>
+     <div class="pw" style="border-radius:9px;background:${n.on?'rgba(0,0,0,.75)':'#2A2E34'};display:flex;align-items:center;justify-content:center">${I.power(n.on?'#3FD06A':'#8A8F96',13)}</div>`,'node');
+  if(n.type!=='inp') el(n.x-4,n.y+NH/2-4,8,8,'background:#D5D8DC;border-radius:4px');
+  if(n.type!=='out') el(n.x+NW-5,n.y+NH/2-5,10,10,'background:#D5D8DC;border-radius:5px;box-shadow:inset 0 0 0 3px #D5D8DC,inset 0 0 0 5px #15171A');
+}
+// legend: what off looks like (not in the app; for the tech lead)
+el(G.x+G.w-360,G.y+G.h-34,350,24,'font-size:13px;color:var(--textDim);display:flex;align-items:center;gap:14px;justify-content:flex-end',
+  '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:22px;height:4px;background:#D9822B;border-radius:2px"></span>connection on</span><span style="display:inline-flex;align-items:center;gap:6px"><span style="width:22px;border-top:2px dashed #5B6066"></span>off</span>');
+
+// ---- selected node's settings (NodesPanel), inside the viewport ------------------------------------------------
+const P={x:10,y:626,w:1580,h:326};
+el(P.x,P.y,P.w,P.h,'background:var(--surface);border-radius:8px;overflow:hidden');
+const W=P.w-14, learnX=P.x+W-6-24-4-96, clearX=P.x+W-6-24;
+function learn(y,text,bound){el(learnX,y+1,96,24,'height:24px;font-size:13px',text,'btn'+(bound?' bound':'')); if(bound) el(clearX,y+1,24,24,'height:24px;font-size:13px','x','btn');}
+let y=P.y+12;
+// node header: icon + on/off + name, Name... Colour... Remove
+el(P.x+6,y,600,28,'gap:10px;font-weight:bold;font-size:16px',
+   `<div class="chk on"></div>${I.amp('#D9822B',20)}AC30 Top Boost V7 noon<span style="font-weight:normal;font-size:13px;color:var(--textDim)">amp</span>`,'lbl');
+el(learnX-4-3*74,y+1,70,26,'height:26px;font-size:13px','Name...','btn');
+el(learnX-4-2*74,y+1,70,26,'height:26px;font-size:13px','Colour...','btn');
+el(learnX-4-74,y+1,70,26,'height:26px;font-size:13px','Remove','btn danger');
+learn(y,'MIDI',false);
+y+=34;
+const rowL=(t)=>el(P.x+20,y,110,26,'font-size:13px;color:var(--textDim)',t,'lbl');
+rowL('Preset'); el(P.x+134,y+1,learnX-4-70-4-70-4-(P.x+134),24,'height:24px;font-size:13px','AC30 Top Boost V7 noon','combo');
+el(learnX-4-70-4-70,y+1,70,24,'height:24px;font-size:13px','Delete','btn danger'); el(learnX-4-70,y+1,70,24,'height:24px;font-size:13px','Save...','btn'); learn(y,'MIDI',false); y+=30;
+rowL('Capture'); el(P.x+134,y,learnX-4-70-4-70-4-(P.x+134),26,'font-size:13px','NAM/Amps/AC30/SLAMMIN_VOX_AC30_TB_V7_TC0_B5_T5_NOON_S.nam','lbl');
+el(learnX-4-70-4-70,y+1,70,24,'height:24px;font-size:13px','Browse...','btn'); el(learnX-4-70,y+1,70,24,'height:24px;font-size:13px','Load...','btn'); y+=30;
+function slider(label,frac,val){rowL(label); el(P.x+134,y,learnX-4-(P.x+134),26,'',
+  `<div class="tr"></div><div class="fill" style="width:calc((100% - 84px)*${frac})"></div><div class="cap" style="left:calc((100% - 84px)*${frac} - 7px)"></div><div class="v">${val}</div>`,'slider'); learn(y,'MIDI',false); y+=30;}
+function toggle(label,on){el(P.x+6,y,600,26,'gap:10px;font-size:13px',`<div class="chk ${on?'on':''}"></div>${label}`,'lbl'); learn(y,'MIDI',false); y+=30;}
+slider('Model size',1,'1.00');
+toggle('Match loudness',true);
+slider('Target loudness',0.5,'-18.0 dB');
+slider('Input level',60/72,'0.0 dB');
+toggle('Calibrate input',true);
+toggle('Pass audio through when off',true);
+y+=6; el(P.x+6,y,600,24,'font-weight:bold;font-size:14px;color:var(--textDim)','Connections','lbl');
+// (connection rows continue below; the panel scrolls)
+el(P.x+P.w-12,P.y+6,6,P.h-12,'background:#202327;border-radius:3px');
+el(P.x+P.w-12,P.y+6,6,(P.h-12)*0.55,'background:var(--line);border-radius:3px');
+
+status(0,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','CPU 38% (peak 58%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 0&nbsp;&nbsp;&nbsp;xruns n/r','');
+</script>
+</body></html>

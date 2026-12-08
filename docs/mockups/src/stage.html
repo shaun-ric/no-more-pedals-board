@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<!-- RigBench Stage tab mockup, 1600x1000. States: ?s=playing | loading | tuner | intune.
+     Geometry follows MainComponent::resized and StageView::resized (window reduced by 10, tab bar 44,
+     status strip 32, StageView reduced by 12, header 170, chip row 56, gaps 12). Self-contained: no network. -->
+<html><head><meta charset="utf-8"><title>RigBench Stage</title>
+<style>
+:root{
+  --bg:#101214; --surface:#1B1E22; --raised:#2A2E34; --line:#3A3D42;
+  --text:#F2F2F2; --textDim:#B8BCC2; --textOff:#6A6F76;
+  --live:#D9822B; --ok:#3FD06A; --warn:#E0B030; --danger:#E05A4A; --select:#4A90D9;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden;background:var(--bg);
+  font-family:Verdana,"DejaVu Sans",sans-serif;color:var(--text)}
+.abs{position:absolute}
+.b{font-weight:bold}
+svg{display:block}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const S = new URLSearchParams(location.search).get('s') || 'playing';
+const loading = S === 'loading', tuner = S === 'tuner' || S === 'intune';
+const collapsed = loading;
+const root = document.getElementById('root');
+
+function el(x, y, w, h, css, html){
+  const d = document.createElement('div');
+  d.className = 'abs';
+  d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;` + (css || '');
+  if (html !== undefined) d.innerHTML = html;
+  root.appendChild(d);
+  return d;
+}
+
+// ---- icons (all drawn as paths; mirror these in Theme.h as juce::Path) --------------------------------
+const I = {
+  fork:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"><path d="M7 2v7a5 5 0 0 0 10 0V2"/><path d="M12 14v8"/></svg>`,
+  warn:(c,s=20,bg='#101214')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 2.5 L23 21.5 H1 Z" fill="${c}" stroke="${c}" stroke-width="1.5" stroke-linejoin="round"/><rect x="10.8" y="8.5" width="2.4" height="7" rx="1" fill="${bg}"/><circle cx="12" cy="18.3" r="1.4" fill="${bg}"/></svg>`,
+  chevL:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4 L7 12 L15 20"/></svg>`,
+  chevR:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 L17 12 L9 20"/></svg>`,
+  ring:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke-width="3.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke="${c}" stroke-opacity="0.3"/><path d="M12 3 A9 9 0 0 1 21 12" stroke="${c}"/></svg>`,
+  mute:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h4l5-4v14l-5-4H3z" fill="${c}"/><path d="M16 9l5 6M21 9l-5 6"/></svg>`,
+  // node types (proposal 11)
+  amp:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6 10h12M6 13h12M6 16h12"/></svg>`,
+  ir:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="${c}"/></svg>`,
+  drive:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"><path d="M5 4 L20 12 L5 20 Z"/></svg>`,
+  comp:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v7M8.5 6 12 9.5 15.5 6M12 22v-7M8.5 18 12 14.5 15.5 18M3 12h18"/></svg>`,
+  gate:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M4 21V5M20 21V5M4 9h16M8 9v6M12 9v6M16 9v6"/></svg>`,
+  chorus:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M2 10c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2"/><path d="M2 16c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2" stroke-opacity=".6"/></svg>`,
+  delay:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}"><circle cx="5" cy="12" r="3.6"/><circle cx="13" cy="12" r="2.6"/><circle cx="19.5" cy="12" r="1.7"/></svg>`,
+  reverb:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M4 19a8 8 0 0 1 0-14"/><path d="M9 16a4 4 0 0 1 0-8"/><circle cx="14" cy="12" r="1.6" fill="${c}"/></svg>`,
+  eq:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"><path d="M6 3v18M12 3v18M18 3v18"/><rect x="3.5" y="13" width="5" height="3" rx="1" fill="${c}"/><rect x="9.5" y="6" width="5" height="3" rx="1" fill="${c}"/><rect x="15.5" y="10" width="5" height="3" rx="1" fill="${c}"/></svg>`,
+  midi:(c,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><circle cx="12" cy="12" r="9.5"/><g fill="${c}" stroke="none"><circle cx="6.5" cy="12" r="1.5"/><circle cx="17.5" cy="12" r="1.5"/><circle cx="8.2" cy="7.8" r="1.5"/><circle cx="15.8" cy="7.8" r="1.5"/><circle cx="12" cy="6.2" r="1.5"/></g><path d="M10 18h4"/></svg>`,
+};
+
+// ---- window chrome: tab bar (Play tab hidden by a setting) and status strip ------------------------------
+function tabs(selected){
+  const names = ['Stage','Edit','Setlist','Setup','Diagnostics'];
+  el(10,10,1580,44,'background:var(--surface);border-radius:6px');
+  names.forEach((n,i)=>{
+    const x = 10 + i*164, sel = n === selected;
+    el(x,10,160,44,`background:${sel?'var(--raised)':'transparent'};border-radius:6px 6px 0 0;
+      font:bold 16px Verdana,"DejaVu Sans",sans-serif;color:${sel?'var(--text)':'var(--textDim)'};
+      display:flex;align-items:center;justify-content:center`, n);
+    if (sel) el(x,50,160,4,'background:var(--live)');
+  });
+}
+function status(level,left,middle,right){
+  const bg = level===2?'#5A1F1F':level===1?'#5A4515':'#1F3A2A';
+  const d = el(10,958,1580,32,`background:${bg};border-radius:5px;font-size:16px;color:rgba(255,255,255,.92);
+    display:grid;grid-template-columns:1fr 1.7fr 1fr;align-items:center;padding:0 10px;white-space:nowrap`);
+  d.innerHTML = `<div style="overflow:hidden">${left}</div><div style="text-align:center;overflow:hidden">${middle}</div><div style="text-align:right;overflow:hidden">${right}</div>`;
+}
+
+tabs('Stage');
+
+// ---- layout (same arithmetic as the C++) --------------------------------------------------------------
+const content = {x:10,y:62,w:1580,h:890};
+const stripsW = collapsed ? 64 : 232;           // proposal 6/7: 2 x 108 + 16 expanded, 64 minimised
+const stripsX = content.x + content.w - stripsW;
+const stage = {x:content.x, y:content.y, w:content.w - stripsW - 8, h:content.h};
+const A = {x:stage.x+12, y:stage.y+12, w:stage.w-24, h:stage.h-24};
+const header = {x:A.x, y:A.y, w:A.w, h:Math.min(170, Math.floor(A.h/4))};
+const sideW = Math.floor(header.w/4);
+const prevR = {x:header.x, y:header.y, w:sideW, h:header.h};
+const nextR = {x:header.x+header.w-sideW, y:header.y, w:sideW, h:header.h};
+const curR  = {x:header.x+sideW+12, y:header.y, w:header.w-2*sideW-24, h:header.h};
+const chipR = {x:A.x, y:A.y+A.h-56, w:A.w, h:56};
+const btnArea = {x:A.x, y:header.y+header.h+12, w:A.w, h:(chipR.y-12)-(header.y+header.h+12)};
+const gap = 12, cols = 4;
+const bw = Math.floor((btnArea.w - gap*3)/cols);
+const topH = Math.round((btnArea.h - gap)*0.4), botH = btnArea.h - gap - topH;   // proposal 3: 40 / 60
+
+// ---- data (Pop-Punk Set; order from the owner's list) ---------------------------------------------------
+const tagColour = {HB:'#8A6FD1', P90:'#2FB5B0'};   // from Setup > Guitar tags, not hard-coded
+const song = {prev:'The Kids Aren\'t Alright', prevTag:'HB', cur:'Still into You', curTag:'P90',
+              next:'Umbrella', nextTag:'HB', scene:'Still into You', pos:'6 of 24'};
+const labels = ['1','2','3','4','A','B','C','D'];   // Setup > Footswitch layout: owner's MIDI Captain
+const presets = ['','','','','Verse','Pre-chorus + chorus + SY','Lead boost',''];
+const activeSlot = 5, pendingSlot = loading ? 6 : -1;
+
+function badge(tag, w, h, fs){
+  return `<div style="width:${w}px;height:${h}px;border-radius:6px;background:${tagColour[tag]||'var(--raised)'};
+    color:#000;font:bold ${fs}px Verdana,'DejaVu Sans',sans-serif;display:flex;align-items:center;justify-content:center">${tag}</div>`;
+}
+
+// ---- header: previous / next tiles ----------------------------------------------------------------------
+function side(r, caption, name, tag, isNext){
+  const change = tag !== song.curTag;
+  el(r.x,r.y,r.w,r.h,`background:var(--raised);border-radius:10px;${change?'box-shadow:inset 0 0 0 3px var(--warn)':''}`);
+  // caption row: chevron + word, guitar badge on the right
+  el(r.x+14,r.y+12,r.w-28,28,'display:flex;align-items:center;gap:6px;color:var(--textDim);font-size:16px;font-weight:bold',
+     (isNext?'':I.chevL('#B8BCC2',18)) + `<span>${caption}</span>` + (isNext?I.chevR('#B8BCC2',18):'') +
+     `<div style="margin-left:auto">${badge(tag,56,28,16)}</div>`);
+  el(r.x+14,r.y+44,r.w-28,74,'display:flex;align-items:center;justify-content:center;text-align:center;font:bold 24px Verdana,"DejaVu Sans",sans-serif;line-height:1.2',
+     `<div class="clamp2">${name}</div>`);
+  if (change)
+    el(r.x+14,r.y+r.h-40,r.w-28,28,'display:flex;align-items:center;justify-content:center;gap:8px;color:var(--warn);font:bold 16px Verdana,"DejaVu Sans",sans-serif',
+       I.warn('#E0B030',20,'#2A2E34') + `Guitar change: ${tag}`);
+}
+side(prevR,'Previous',song.prev,song.prevTag,false);
+side(nextR,'Next',song.next,song.nextTag,true);
+
+// ---- header: current song box ----------------------------------------------------------------------------
+el(curR.x,curR.y,curR.w,curR.h,'background:#F2F2F2;border-radius:12px');
+el(curR.x+12,curR.y+12,72,36,'', badge(song.curTag,72,36,20));
+const health = loading ? {t:'DROPOUT 25 s', c:'var(--warn)'} : {t:'OK', c:'var(--ok)'};
+el(curR.x+curR.w-208,curR.y+8,200,40,`background:${health.c};border-radius:10px;color:#000;font:bold 20px Verdana,"DejaVu Sans",sans-serif;display:flex;align-items:center;justify-content:center`, health.t);
+el(curR.x+16,curR.y+50,curR.w-32,curR.h-50-38,'display:flex;align-items:center;justify-content:center;text-align:center;color:#000;font:bold 40px Verdana,"DejaVu Sans",sans-serif;line-height:1.1',
+   `<div class="clamp2">${song.cur}</div>`);
+el(curR.x+16,curR.y+curR.h-34,curR.w-32-100,24,'color:#3A3D42;font-size:16px;display:flex;align-items:center;white-space:nowrap',
+   `Scene: ${song.scene}&nbsp;&nbsp;&nbsp;&middot;&nbsp;&nbsp;&nbsp;Song ${song.pos}`);
+// Tuner button: same place and size as today (owner: "fine as it is"), recoloured from the palette.
+el(curR.x+curR.w-92,curR.y+curR.h-38,84,30,`background:${tuner?'var(--live)':'#2E3238'};border-radius:6px;color:${tuner?'#000':'var(--text)'};
+   font:bold 15px Verdana,"DejaVu Sans",sans-serif;display:flex;align-items:center;justify-content:center`, 'Tuner');
+
+// ---- footswitch buttons, or the tuner overlay ------------------------------------------------------------
+if (! tuner) {
+  for (let i=0;i<8;i++){
+    const row = Math.floor(i/cols), c = i%cols;
+    const r = {x:btnArea.x + c*(bw+gap), y: row===0 ? btnArea.y : btnArea.y+topH+gap, w:bw, h: row===0?topH:botH};
+    const assigned = presets[i] !== '', active = i===activeSlot, pending = i===pendingSlot;
+    let css = 'border-radius:12px;';
+    if (active) css += 'background:var(--live);box-shadow:inset 0 0 0 4px rgba(255,255,255,.92)';
+    else if (pending) css += 'background:var(--raised);box-shadow:inset 0 0 0 4px var(--live)';
+    else if (assigned) css += 'background:var(--raised)';
+    else css += 'background:var(--bg);border:1px dashed var(--line)';
+    el(r.x,r.y,r.w,r.h,css);
+    const fg = active ? '#000' : assigned ? 'var(--text)' : 'var(--textOff)';
+    el(r.x+16,r.y+12,80,30,`color:${fg};opacity:${assigned?0.75:1};font:bold 24px Verdana,"DejaVu Sans",sans-serif`, labels[i]);
+    if (active)
+      el(r.x+r.w-128,r.y+14,112,28,'border:2px solid #000;border-radius:14px;color:#000;font:bold 16px Verdana,"DejaVu Sans",sans-serif;display:flex;align-items:center;justify-content:center','PLAYING');
+    if (assigned){
+      const fs = row===0 ? 26 : 30;
+      el(r.x+16,r.y+48,r.w-32,r.h-48-(pending?64:28),`display:flex;align-items:center;justify-content:center;text-align:center;color:${fg};font:bold ${fs}px Verdana,"DejaVu Sans",sans-serif;line-height:1.2`,
+         `<div class="clamp2" style="-webkit-line-clamp:3">${presets[i]}</div>`);
+    }
+    if (pending)
+      el(r.x+16,r.y+r.h-64,r.w-32,32,'display:flex;align-items:center;justify-content:center;gap:10px;color:var(--live);font:bold 20px Verdana,"DejaVu Sans",sans-serif',
+         I.ring('#D9822B',24) + 'Loading...');
+  }
+
+  // node chips (Still into You scene, part B on): icon + name; on = type colour fill, off = outline only
+  const chips = [
+    ['Gate','gate','#C9514D',true],['Compressor','comp','#D1B640',true],
+    ['AC30 Top Boost V3 bright','amp','#D9822B',false],['AC30 Top Boost V7 noon','amp','#D9822B',true],
+    ['Marshall JCM800 2203','amp','#D9822B',true],['Tone EQ','eq','#C9A227',true],
+    ['Delay','delay','#2FB5B0',true],['Cab: AC30 2x12 Blue - 57','ir','#8A6FD1',true],['SY-200 patch','midi','#7A7A7A',true]];
+  const cw = Math.min(180, Math.floor((chipR.w - 8*(chips.length-1))/chips.length));
+  chips.forEach(([n,ic,col,on],k)=>{
+    const x = chipR.x + k*(cw+8);
+    el(x,chipR.y,cw,56,`border-radius:8px;${on?`background:${col}`:'background:var(--surface);box-shadow:inset 0 0 0 2px var(--line)'};
+      display:flex;align-items:center;gap:6px;padding:0 8px;color:${on?'#000':'#8A8F96'};font:bold 16px Verdana,"DejaVu Sans",sans-serif;line-height:1.1`,
+      (cw>=160?`<div style="flex:none">${I[ic](on?'#000':'#6A6F76',20)}</div>`:'') + `<div class="clamp2" style="font-size:16px;${cw>=160?'':'width:100%;text-align:center'}">${n}</div>`);
+  });
+} else {
+  // ---- tuner overlay: covers buttons and chips, as today --------------------------------------------------
+  const inTune = S === 'intune';
+  const note = 'A', cents = inTune ? 1 : -8;
+  const off = Math.abs(cents);
+  const col = off<=3 ? '#3FD06A' : off<=10 ? '#E0B030' : '#E05A4A';
+  const T = {x:btnArea.x, y:btnArea.y, w:btnArea.w, h:chipR.y+56-btnArea.y};
+  el(T.x,T.y,T.w,T.h,`background:#181A1D;border-radius:12px;box-shadow:inset 0 0 0 ${inTune?'6px var(--ok)':'2px var(--line)'}`);
+  // top line: what this is and how to leave it
+  el(T.x+24,T.y+20,T.w-48,36,'display:flex;align-items:center;gap:14px;font:bold 20px Verdana,"DejaVu Sans",sans-serif;color:var(--textDim)',
+     `<div style="background:var(--live);color:#000;border-radius:6px;padding:4px 12px;display:flex;align-items:center;gap:8px">${I.fork('#000',20)}TUNER</div>
+      <div style="display:flex;align-items:center;gap:8px">${I.mute('#B8BCC2',22)}Outputs muted</div>
+      <div style="margin-left:auto;font-weight:normal;font-size:18px">Touch here, press the tuner switch, or change part to leave</div>`);
+  // note
+  el(T.x,T.y+80,T.w,330,`display:flex;align-items:center;justify-content:center;color:${col};font:bold 290px Verdana,"DejaVu Sans",sans-serif;line-height:1`, note);
+  // scale
+  const sx = T.x+120, sw = T.w-240, sy = T.y+480, mid = sx+sw/2;
+  const px = c => mid + sw/2*c/50;
+  el(T.x+24,sy-20,90,40,'color:var(--textDim);font:bold 20px Verdana,"DejaVu Sans",sans-serif;display:flex;align-items:center','FLAT');
+  el(T.x+T.w-114,sy-20,90,40,'color:var(--textDim);font:bold 20px Verdana,"DejaVu Sans",sans-serif;display:flex;align-items:center;justify-content:flex-end','SHARP');
+  el(sx,sy-6,sw,12,'background:var(--line);border-radius:6px');
+  el(px(-10),sy-6,px(10)-px(-10),12,'background:rgba(224,176,48,.35)');
+  el(px(-3),sy-6,px(3)-px(-3),12,'background:rgba(63,208,106,.8)');
+  for (let c=-50;c<=50;c+=10){
+    const h = c===0?100:24;
+    el(px(c)-1.5,sy-h/2,3,h,`background:${c===0?'#F2F2F2':'#6A6F76'}`);
+    el(px(c)-30,sy+56,60,22,`text-align:center;color:${c===0?'var(--text)':'var(--textDim)'};font:${c===0?'bold ':''}16px Verdana,"DejaVu Sans",sans-serif`, c>0?'+'+c:String(c));
+  }
+  el(px(cents)-8,sy-60,16,120,`background:${col};border-radius:5px;box-shadow:0 0 0 2px #181A1D`);
+  // readout
+  const word = off===0||inTune ? 'In tune' : `${off} cents flat`;
+  const hint = inTune ? '' : '&nbsp;&nbsp;&middot;&nbsp;&nbsp;tune up';
+  el(T.x,sy+112,T.w,50,`display:flex;align-items:center;justify-content:center;gap:12px;color:${col};font:bold 30px Verdana,"DejaVu Sans",sans-serif`,
+     (inTune?'':`<svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 3 L21 15 H3 Z" fill="${col}"/><rect x="9" y="15" width="6" height="6" fill="${col}"/></svg>`) + word + (hint?`<span style="color:var(--textDim);font-size:24px">${hint}</span>`:''));
+}
+
+// ---- master output strips ---------------------------------------------------------------------------------
+el(stripsX,content.y,stripsW,content.h,'background:#17191C;border-radius:10px');
+const outs = [{n:'Output 1',db:-4.0,lvl:tuner?-90:-14},{n:'Output 2',db:-9.5,lvl:tuner?-90:-19}];   // muted while tuning: meters empty
+const lvlCol = db => db>-3?'#E05A4A':db>-12?'#E0B030':'#3FD06A';
+if (collapsed){
+  // minimised: a 48x48 chevron button, then thin meters; a touch anywhere on it reopens (as today)
+  el(stripsX+8,content.y+8,48,48,'background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center', I.chevL('#F2F2F2',22));
+  outs.forEach((o,k)=>{
+    const x = stripsX+14+k*20, y0 = content.y+72, h = content.h-72-40;
+    el(x,y0,16,h,'background:#202020;border-radius:3px');
+    const f = Math.max(0,(o.lvl+60)/60);
+    el(x,y0+h*(1-f),16,h*f,`background:${lvlCol(o.lvl)};border-radius:3px`);
+    el(x-2,y0+h+8,20,24,'text-align:center;color:var(--textDim);font:bold 16px Verdana,"DejaVu Sans",sans-serif', String(k+1));
+  });
+} else {
+  el(stripsX+16,content.y+4,140,56,'display:flex;align-items:center;color:var(--textDim);font:bold 16px Verdana,"DejaVu Sans",sans-serif','Outputs');
+  el(stripsX+stripsW-56,content.y+8,48,48,'background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center', I.chevR('#F2F2F2',22));
+  outs.forEach((o,k)=>{
+    const sx0 = stripsX+8+k*108;
+    el(sx0+2,content.y+64,104,content.h-72,'background:var(--surface);border-radius:8px');
+    el(sx0,content.y+72,108,24,'text-align:center;color:var(--text);font:bold 16px Verdana,"DejaVu Sans",sans-serif', o.n);
+    const top = content.y+116, bot = content.y+content.h-60, H = bot-top;
+    const y = db => top + H*(-db)/60;   // linear in dB, 0 at top, -60 (Off) at bottom
+    // meter 20 px (ticks at -18 and -6 dBFS) | fader (6 px track, cap 40 x 28) | dB scale on the fader's right
+    const mx = sx0+6;
+    el(mx,top,20,H,'background:#202020;border-radius:3px');
+    const f = Math.max(0,(o.lvl+60)/60);
+    el(mx,top+H*(1-f),20,H*f,`background:${lvlCol(o.lvl)};border-radius:3px`);
+    [-6,-18].forEach(d=>el(mx,y(d),20,2,'background:rgba(255,255,255,.55)'));
+    const fx = sx0+52;
+    el(fx-3,top,6,H,'background:var(--line);border-radius:3px');
+    el(fx-3,y(o.db),6,bot-y(o.db),'background:#B8BCC2;border-radius:3px');
+    [0,-6,-12,-20,-30,-40,-50,-60].forEach(d=>{
+      el(sx0+34,y(d)-(d===0?1.5:1),d===0?12:8,d===0?3:2,`background:${d===0?'#F2F2F2':'#6A6F76'}`);
+      el(sx0+78,y(d)-8,30,16,`color:${d===0?'var(--text)':'var(--textDim)'};font:${d===0?'bold ':''}13px Verdana,"DejaVu Sans",sans-serif;white-space:nowrap`, d===-60?'Off':String(d));
+    });
+    el(fx-20,y(o.db)-14,40,28,'background:var(--raised);border:1px solid #5B6066;border-radius:5px;box-shadow:0 2px 4px rgba(0,0,0,.6)');
+    el(fx-14,y(o.db)-1,28,2,'background:#F2F2F2');
+    el(sx0,bot+14,108,30,`text-align:center;color:${o.db<=-60?'var(--danger)':'var(--text)'};font:bold 20px Verdana,"DejaVu Sans",sans-serif`,
+       o.db<=-60?'Off':o.db.toFixed(1)+' dB');
+  });
+}
+
+// ---- status strip ------------------------------------------------------------------------------------------
+if (loading)
+  status(1,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','Dropout 25 s ago&nbsp;&nbsp;&nbsp;CPU 41% (peak 66%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 1&nbsp;&nbsp;&nbsp;xruns n/r','MIDI: Ch 1 CC 26 = 127');
+else if (tuner)
+  status(0,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','CPU 33% (peak 52%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 0&nbsp;&nbsp;&nbsp;xruns n/r','');
+else
+  status(0,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','CPU 38% (peak 58%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 0&nbsp;&nbsp;&nbsp;xruns n/r','MIDI: Ch 1 CC 25 = 127');
+</script>
+</body></html>

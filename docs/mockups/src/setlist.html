@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<!-- RigBench Setlist tab mockup, 1600x1000: 44 px rows with guitar badges and the parts per song, the
+     selected entry's footswitch assignments in the configured grid shape, and the confirm on Remove.
+     Song order: the generated Pop-Punk Set with entries 6 and 7 swapped (see README). Self-contained. -->
+<html><head><meta charset="utf-8"><title>RigBench Setlist</title>
+<style>
+:root{
+  --bg:#101214; --surface:#1B1E22; --raised:#2A2E34; --line:#3A3D42;
+  --text:#F2F2F2; --textDim:#B8BCC2; --textOff:#6A6F76;
+  --live:#D9822B; --ok:#3FD06A; --warn:#E0B030; --danger:#E05A4A; --select:#4A90D9; --bound:#2A6B5A;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:1000px;overflow:hidden;background:var(--bg);font-family:Verdana,"DejaVu Sans",sans-serif;color:var(--text);font-size:14px}
+.abs{position:absolute}
+.combo{height:30px;background:var(--bg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;padding:0 10px;justify-content:space-between;white-space:nowrap;overflow:hidden}
+.combo::after{content:"";width:8px;height:8px;border-right:2px solid var(--textDim);border-bottom:2px solid var(--textDim);transform:rotate(45deg) translateY(-3px);flex:none;margin-left:8px}
+.combo.off{color:var(--textOff)}
+.btn{height:30px;background:var(--raised);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:0 12px;white-space:nowrap}
+.btn.bound{background:var(--bound)}
+.btn.danger{background:transparent;box-shadow:inset 0 0 0 1px var(--danger);color:#F0A097}
+.lbl{display:flex;align-items:center}
+.badge{border-radius:6px;color:#000;font-weight:bold;display:flex;align-items:center;justify-content:center;font-size:14px}
+.hint{font-size:13px;color:var(--textDim)}
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const root=document.getElementById('root');
+function el(x,y,w,h,css,html,cls){const d=document.createElement('div');d.className=cls||'abs';
+  d.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;`+(css||'');if(html!==undefined)d.innerHTML=html;root.appendChild(d);return d;}
+function tabs(selected){const names=['Stage','Edit','Setlist','Setup','Diagnostics'];
+  el(10,10,1580,44,'background:var(--surface);border-radius:6px');
+  names.forEach((n,i)=>{const x=10+i*164,sel=n===selected;
+    el(x,10,160,44,`background:${sel?'var(--raised)':'transparent'};border-radius:6px 6px 0 0;font:bold 16px Verdana,"DejaVu Sans",sans-serif;color:${sel?'var(--text)':'var(--textDim)'};display:flex;align-items:center;justify-content:center`,n);
+    if(sel) el(x,50,160,4,'background:var(--live)');});}
+function status(level,l,m,r){const bg=level===2?'#5A1F1F':level===1?'#5A4515':'#1F3A2A';
+  el(10,958,1580,32,`background:${bg};border-radius:5px;font-size:16px;color:rgba(255,255,255,.92);display:grid;grid-template-columns:1fr 1.7fr 1fr;align-items:center;padding:0 10px;white-space:nowrap`,
+    `<div>${l}</div><div style="text-align:center">${m}</div><div style="text-align:right">${r}</div>`);}
+const warnIcon=(c,s=16,bg='#1B1E22')=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M12 2.5 L23 21.5 H1 Z" fill="${c}"/><rect x="10.8" y="8.5" width="2.4" height="7" rx="1" fill="${bg}"/><circle cx="12" cy="18.3" r="1.4" fill="${bg}"/></svg>`;
+const tagCol={HB:'#8A6FD1',P90:'#2FB5B0'};
+
+tabs('Setlist');
+el(10,62,1580,890,'background:var(--surface);border-radius:10px');
+
+// ---- top rows -------------------------------------------------------------------------------------------
+const X=26, W=1548;
+el(X,74,110,30,'','Setlist','lbl');
+el(X+110,74,W-110-2*96-12,30,'','Pop-Punk Set','combo');
+el(X+W-96*2-6,74,96,30,'','New...','btn');
+el(X+W-96,74,96,30,'','Delete','btn danger');
+el(X,112,110,30,'','Next entry','lbl');
+el(X+110,112,120,30,'','Ch1 CC30','btn bound'); el(X+234,112,30,30,'','x','btn');
+el(X+300,112,130,30,'','Previous entry','lbl');
+el(X+430,112,120,30,'','Ch1 CC29','btn bound'); el(X+554,112,30,30,'','x','btn');
+
+// ---- the list ---------------------------------------------------------------------------------------------
+const LY=154, RH=44, rows=12;
+el(X,LY,W,26,'display:grid;grid-template-columns:48px 72px 360px 200px 1fr;align-items:center;font-size:13px;color:var(--textDim);border-bottom:1px solid var(--line)',
+   '<div style="text-align:right;padding-right:12px">#</div><div>Guitar</div><div>Song</div><div>Scene</div><div>Parts (footswitch: scene preset)</div>');
+el(X,LY+26,W,RH*rows,'background:var(--bg);border-radius:0 0 6px 6px;overflow:hidden');
+const songs=[
+ ['The Anthem','HB','Hi-Gain Rect','A Main  ·  B Lead boost'],
+ ['The Rock Show','P90','Crunch Rect','A Main'],
+ ["Sugar, We're Goin Down",'HB','Hi-Gain Rect','A Main  ·  B Clean + chorus'],
+ ['Sk8er Boi','HB','Sk8er Boi','A Guitar + SY  ·  B Guitar only  ·  C Lead boost'],
+ ["The Kids Aren't Alright",'HB','Hi-Gain Rect','A Main'],
+ ['Still into You','P90','Still into You','A Verse  ·  B Pre-chorus + chorus + SY  ·  C Lead boost'],
+ ['Umbrella','HB','Crunch Rect','A Main  ·  B Lead boost'],
+ ["I Don't Care",'HB',"I Don't Care",'A Main  ·  B Solo + SY'],
+ ['A Favor House Atlantic','HB','Hi-Gain Rect','A Main'],
+ ['Holiday','P90','Marshall','!B preset missing: holiday-chorus'],
+ ['The Boys of Summer','HB','Hi-Gain Rect','A Main  \u00b7  B Breakdown boost'],
+ ['American Idiot','P90','Marshall','A Main'],
+];
+const playing=5, selected=6;
+songs.forEach(([name,tag,scene,parts],i)=>{
+  const y=LY+26+i*RH;
+  let bg = i===selected ? 'rgba(74,144,217,.35)' : (i%2? 'rgba(255,255,255,.025)':'transparent');
+  const r=el(X,y,W,RH,`background:${bg};display:grid;grid-template-columns:48px 72px 360px 200px 1fr;align-items:center;border-bottom:1px solid #202327`);
+  const missing=parts.startsWith('!');
+  r.innerHTML=`<div style="text-align:right;padding-right:12px;color:var(--textDim);font-size:16px">${i+1}</div>
+    <div><div class="badge" style="width:56px;height:24px;background:${tagCol[tag]}">${tag}</div></div>
+    <div style="font-weight:bold;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:12px">${name}</div>
+    <div style="font-size:13px;color:var(--textDim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:12px">${scene}</div>
+    <div style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;color:${missing?'var(--warn)':'var(--textDim)'}">${missing?warnIcon('#E0B030',16,'#101214')+parts.slice(1):parts.replace(/(^|·  )([A-D]) /g,'$1<b style="color:var(--text)">$2</b> ')}
+      ${i===playing?'<span style="margin-left:auto;margin-right:12px;border:2px solid var(--live);color:var(--live);border-radius:11px;padding:1px 10px;font-weight:bold;font-size:13px">PLAYING</span>':''}</div>`;
+  if(i===playing) el(X,y,4,RH,'background:var(--live)');
+});
+// scroll bar: 24 entries, 10 visible
+el(X+W-10,LY+30,6,RH*rows-8,'background:#202327;border-radius:3px');
+el(X+W-10,LY+30,6,(RH*rows-8)*12/24,'background:var(--line);border-radius:3px');
+
+// ---- footswitch assignments for the selected entry, in the configured grid shape ------------------------
+const FY=LY+26+RH*rows+12;
+el(X,FY,W,24,'font-weight:bold;font-size:16px;display:flex;align-items:center;gap:10px',
+  `Footswitch buttons for 7. Umbrella <span class="badge" style="width:48px;height:22px;background:${tagCol.HB};font-size:13px">HB</span>
+   <span class="hint" style="font-weight:normal">Same shape and labels as the Stage tab. Learn the switches on Setup &gt; Footswitch layout.</span>`);
+const lab=['1','2','3','4','A','B','C','D'];
+const asg=['','','','','Umbrella - Main','Umbrella - Lead boost','',''];
+const cw=(W-3*12)/4;
+for(let i=0;i<8;i++){
+  const r=Math.floor(i/4),c=i%4,h=r===0?44:56,y=FY+32+(r===0?0:44+8);
+  const d=el(X+c*(cw+12),y,cw,h,`background:${asg[i]?'var(--raised)':'var(--bg)'};border-radius:8px;display:flex;align-items:center;gap:10px;padding:0 10px;${asg[i]?'':'border:1px dashed var(--line)'}`);
+  d.innerHTML=`<div style="width:28px;font-weight:bold;font-size:${r===0?18:22}px;color:${asg[i]?'var(--text)':'var(--textDim)'}">${lab[i]}</div>
+    <div class="combo ${asg[i]?'':'off'}" style="flex:1">${asg[i]||'(nothing)'}</div>`;
+}
+
+// ---- bottom bar ---------------------------------------------------------------------------------------------
+const BY=878;
+el(X,BY,60,30,'','Add','lbl');
+el(X+60,BY,560,30,'','Crunch Rect','combo');
+el(X+626,BY,560,30,'','(first preset)','combo');
+el(X+1192,BY,90,30,'','Add','btn');
+el(X+W-150,BY,150,30,'','Add current','btn');
+const BY2=BY+38;
+el(X,BY2,110,30,'','Move up','btn');
+el(X+116,BY2,110,30,'','Move down','btn');
+el(X+232,BY2,110,30,'box-shadow:inset 0 0 0 1px var(--danger),0 0 0 3px rgba(224,90,74,.35);color:#F0A097;background:transparent','Remove','btn');
+el(X+348,BY2,110,30,'','Rename...','btn');
+el(X+W-150,BY2,150,30,'','Go to entry','btn');
+
+// ---- confirm dialog (proposal 8/9): the verb on the button, destructive in danger red -------------------
+el(0,0,1600,1000,'background:rgba(0,0,0,.35)');
+const DX=1010, DY=700, DW=560, DH=210;
+el(DX,DY,DW,DH,'background:var(--surface);border-radius:12px;box-shadow:0 0 0 1px var(--line),0 12px 40px rgba(0,0,0,.6)');
+el(DX+24,DY+22,DW-48,30,'font-weight:bold;font-size:18px;display:flex;align-items:center;gap:10px',
+   `${warnIcon('#E05A4A',22)}Remove "Umbrella" from Pop-Punk Set?`);
+el(DX+24,DY+66,DW-48,60,'font-size:14px;color:var(--textDim);line-height:1.5',
+   'Entry 7 of 24. The scene "Crunch Rect" and its presets are not touched. Entries below it move up by one.');
+el(DX+DW-24-120-12-160,DY+DH-24-44,120,44,'font-size:16px','Cancel','btn');
+el(DX+DW-24-160,DY+DH-24-44,160,44,'background:var(--danger);color:#000;font-weight:bold;font-size:16px','Remove entry','btn');
+
+status(0,'Scene: Still into You&nbsp;&nbsp;&nbsp;&nbsp;Pop-Punk Set&nbsp;&nbsp;6/24','CPU 37% (peak 57%)&nbsp;&nbsp;&nbsp;48.0 kHz / 128&nbsp;&nbsp;&nbsp;late 0&nbsp;&nbsp;&nbsp;xruns n/r','');
+</script>
+</body></html>
