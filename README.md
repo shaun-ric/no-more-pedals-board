@@ -665,3 +665,11 @@ The tuner on the Stage tab looks like `docs/mockups/stage-tuner.png` and `stage-
 **To test on the rig:** add a new node to a scene: its MIDI button says "MIDI" (no number). Learn one setting, then open the scene's `.midi-map.txt`: the learned line has no `*`, the older ones do. Press every MIDI Captain switch with the MIDI monitor open: each does only what you learned. Failure looks like a switch doing something you never learned (note the line in the MIDI monitor).
 
 **Question for you:** should the app switch off the older `*` entries (the ones from before this version) so that only bindings learned from now on respond? That would also switch off any binding you learned before this version, which you would then learn again. Until you say, they stay as they are.
+
+## 60. The Play tab is hidden (switch it back on in Setup)
+
+You do not use the Play tab, so it is no longer in the tab bar: the tabs are **Stage, Edit, Setlist, Setup, Diagnostics**. Nothing is deleted. To bring it back, switch on **Setup > Display > Show the Play tab**; it appears first in the tab bar again, as before. The choice is kept in `settings.json` (`"showPlayTab"`, off when missing).
+
+**What changes for you:** the Play tab is not there by default. The app still opens on the Stage tab (or Edit when there is no setlist).
+
+**To test on the rig:** the tab bar starts with Stage. Switch "Show the Play tab" on: Play appears, works as before, and is still there after a restart. Switch it off while on another tab: you stay where you are.

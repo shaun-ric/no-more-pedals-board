@@ -62,7 +62,14 @@ private:
     void appendLogLine (const juce::String& line);
     void refreshSceneLists();
     void updateTabVisibility();
-    int currentTab() const { return tabs.getCurrentTabIndex(); }
+    // The tab on screen, as one of the Tab values below, whichever tabs are shown (the Play tab can be hidden).
+    int currentTab() const
+    {
+        const int i = tabs.getCurrentTabIndex();
+        return i >= 0 && i < (int) shownTabs.size() ? shownTabs[(size_t) i] : (int) tabStage;
+    }
+    void showTab (int tab, bool notify = true);
+    void rebuildTabs();   // after "Show the Play tab" changes (README section 60)
 
     // ---- Audio device recovery (README section 33) ------------------------------------------------------
     // The "intended" device is the one chosen on the Setup tab (or saved in device.xml). If it closes, stops
@@ -162,6 +169,10 @@ private:
 
     // Tabs: 0 Play, 1 Stage, 2 Edit, 3 Setlist, 4 Setup, 5 Diagnostics
     enum Tab { tabPlay = 0, tabStage, tabEdit, tabSetlist, tabSetup, tabDiagnostics };
+    std::vector<int> shownTabs;        // the Tab of each button in the tab bar, in order
+    bool showPlayTab = false;          // settings.json "showPlayTab"; off by default (README section 60)
+    theme::Card displayCard { "Display" };
+    juce::ToggleButton showPlayToggle { "Show the Play tab   (hidden when off; nothing is deleted)" };
     StageView stageView;
 
     // ---- Master output volume (README section 39): per interface output, outside scenes, in settings.json.

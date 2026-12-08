@@ -304,15 +304,23 @@ MainComponent::MainComponent()
     addAndMakeVisible (midiBox);
 
     // ---- Tabs and the playing view --------------------------------------------
-    for (auto name : { "Play", "Stage", "Edit", "Setlist", "Setup", "Diagnostics" })
-        tabs.addTab (name, juce::Colour (0xff23262a), -1);
-
+    // The Play tab is left out unless "Show the Play tab" is on (README section 60); settings are read below.
     tabs.setMinimumTabScaleFactor (1.0);
-    tabs.setTabBackgroundColour (0, juce::Colour (0xff2b6a3d));
+    rebuildTabs();
     addAndMakeVisible (tabs);
     // On stage the app opens on the Stage tab, at the song it was on. Without a setlist it opens on Edit.
-    tabs.setCurrentTabIndex (startup.index >= 0 ? tabStage : tabEdit, false);
+    showTab (startup.index >= 0 ? tabStage : tabEdit, false);
     tabs.addChangeListener (this);
+
+    showPlayToggle.onClick = [this]
+    {
+        showPlayTab = showPlayToggle.getToggleState();
+        rebuildTabs();
+        saveSettings();
+    };
+    addChildComponent (showPlayToggle);
+    addChildComponent (displayCard);
+    displayCard.toBack();
 
     playView.onSelectScene = [this] (const juce::String& id)
     {
@@ -567,8 +575,44 @@ MainComponent::~MainComponent()
     EventLog::installCrashHandler (nullptr);
 }
 
+void MainComponent::showTab (int tab, bool notify)
+{
+    for (size_t i = 0; i < shownTabs.size(); ++i)
+        if (shownTabs[i] == tab)
+            tabs.setCurrentTabIndex ((int) i, notify);
+}
+
+// The tab bar: Stage, Edit, Setlist, Setup, Diagnostics, with Play first only when it is switched on. The tab on
+// screen stays on screen (the Stage tab if it was Play and Play is now hidden).
+void MainComponent::rebuildTabs()
+{
+    const int before = shownTabs.empty() ? (int) tabStage : currentTab();
+
+    std::vector<int> wanted;
+    if (showPlayTab)
+        wanted.push_back (tabPlay);
+    for (int t : { (int) tabStage, (int) tabEdit, (int) tabSetlist, (int) tabSetup, (int) tabDiagnostics })
+        wanted.push_back (t);
+
+    if (wanted == shownTabs)
+        return;
+
+    static const char* const names[] = { "Play", "Stage", "Edit", "Setlist", "Setup", "Diagnostics" };
+    shownTabs = wanted;
+    tabs.clearTabs();
+    for (int t : shownTabs)
+        tabs.addTab (names[t], theme::surface, -1);
+
+    showTab (before == tabPlay && ! showPlayTab ? (int) tabStage : before, false);
+    if (getWidth() > 0)   // not while the constructor is still building things
+        updateTabVisibility();
+}
+
 void MainComponent::updateTabVisibility()
 {
+    if (selector == nullptr)
+        return;   // still being built
+
     const int t = currentTab();
     const bool play = t == tabPlay, stage = t == tabStage, edit = t == tabEdit, setlistTab = t == tabSetlist,
                setup = t == tabSetup, diag = t == tabDiagnostics;
@@ -599,7 +643,7 @@ void MainComponent::updateTabVisibility()
     midiBox.setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &audioCard, (juce::Component*) &volumeCard, (juce::Component*) &timesCard,
                                 (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard,
-                                (juce::Component*) &guitarTagsCard })
+                                (juce::Component*) &guitarTagsCard, (juce::Component*) &displayCard, (juce::Component*) &showPlayToggle })
         c->setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
@@ -938,9 +982,16 @@ void MainComponent::resized()
             col2.removeFromTop (cardGap);
             rigSwitchesCard.setBounds (col2.withHeight (juce::jmin (col2.getHeight(), rigSwitchesCard.preferredHeight (col2.getWidth()))));
 
-            // Column 3: guitar tags, then the MIDI monitor.
+            // Column 3: guitar tags, display, then the MIDI monitor.
             guitarTagsCard.setBounds (col3.removeFromTop (guitarTagsCard.preferredHeight (col3.getWidth())));
             col3.removeFromTop (cardGap);
+            {
+                displayCard.setSize (col3.getWidth(), 10);
+                displayCard.setBounds (col3.removeFromTop (displayCard.headerHeight() + 30 + 16));
+                col3.removeFromTop (cardGap);
+                auto c = displayCard.content();
+                showPlayToggle.setBounds (c.removeFromTop (30));
+            }
             monitorCard.setBounds (col3);
             midiBox.setBounds (monitorCard.content());
             break;
@@ -1666,6 +1717,7 @@ void MainComponent::loadSettings()
         reportSetlistProblems();
         footswitch = stage::FootswitchLayout::fromSettings (v);   // or the old "slots" count (README section 55)
         guitarTags = stage::GuitarTags::fromSettings (v);         // the owner's two by default (README section 56)
+        showPlayTab = (bool) v.getProperty ("showPlayTab", juce::var (false));   // README section 60
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
         savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
@@ -1675,6 +1727,8 @@ void MainComponent::loadSettings()
     slotCount = footswitch.count();
     footswitchCard.setLayout (footswitch);
     guitarTagsCard.setTags (guitarTags);
+    showPlayToggle.setToggleState (showPlayTab, juce::dontSendNotification);
+    rebuildTabs();
     setlistPanel.setGuitarTags (guitarTags);
     setlistPanel.setFootswitches (slotCount, footswitch.labels);
 }
@@ -1789,7 +1843,8 @@ void MainComponent::saveSettings()
     o->setProperty ("setlist", setlists.hasSetlist() ? setlists.setlist().id : juce::String());
     o->setProperty ("slots", slotCount);                  // the number of buttons, for older versions
     o->setProperty ("footswitch", footswitch.toVar());    // rows, columns, larger row, labels (README section 55)
-    o->setProperty ("guitarTags", guitarTags.toVar());    // tag, badge, colour, guitar; warn on change (README section 56)
+    o->setProperty ("guitarTags", guitarTags.toVar());
+    o->setProperty ("showPlayTab", showPlayTab);          // the Play tab is hidden unless this is on (README section 60)    // tag, badge, colour, guitar; warn on change (README section 56)
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
     o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
@@ -1867,7 +1922,7 @@ void MainComponent::setTuner (bool on)
         while (engine.readTunerSamples (old, 1024) > 0) {}   // anything left from last time
 
         engine.tunerOn = true;
-        tabs.setCurrentTabIndex (tabStage);   // the tuner is shown on the Stage tab
+        showTab (tabStage);   // the tuner is shown on the Stage tab
         stageView.setTuner (true);
         tunerTimer.startTimerHz (15);
     }
