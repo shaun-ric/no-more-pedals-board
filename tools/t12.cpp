@@ -68,5 +68,49 @@ int main()
         std::printf ("names: %d %d %d %d %d %d %d\n", (int) a, (int) b, (int) c, (int) d, (int) e, (int) f, (int) g);
     }
 
+    // The footswitch layout in settings.json (README section 55): a round trip, the old "slots" count only, nothing
+    // at all, out-of-range values, and the quick fills.
+    {
+        stage::FootswitchLayout f;
+        f.rows = 2; f.cols = 4; f.larger = stage::LargerRow::top;
+        f.fillNumbersThenLetters();
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("footswitch", f.toVar());
+        const juce::var saved (o);
+        const auto back = stage::FootswitchLayout::fromSettings (juce::JSON::parse (juce::JSON::toString (saved)));
+        const bool trip = back.rows == 2 && back.cols == 4 && back.larger == stage::LargerRow::top
+                       && back.labels.joinIntoString (",") == "1,2,3,4,A,B,C,D";
+
+        auto* old = new juce::DynamicObject();
+        old->setProperty ("slots", 6);
+        const auto fromOld = stage::FootswitchLayout::fromSettings (juce::var (old));
+        const bool oldOk = fromOld.rows == 2 && fromOld.cols == 3 && fromOld.larger == stage::LargerRow::bottom
+                        && fromOld.labels.joinIntoString (",") == "1,2,3,4,5,6";
+
+        const auto none = stage::FootswitchLayout::fromSettings (juce::var());
+        const bool noneOk = none.count() == 8 && none.label (7) == "8" && none.larger == stage::LargerRow::bottom;
+
+        auto* bad = new juce::DynamicObject();
+        auto* fs = new juce::DynamicObject();
+        fs->setProperty ("rows", 9);
+        fs->setProperty ("columns", 0);
+        fs->setProperty ("largerRow", "sideways");
+        fs->setProperty ("labels", juce::Array<juce::var> { "  X  ", "", "LONGLABEL" });
+        bad->setProperty ("footswitch", juce::var (fs));
+        const auto b = stage::FootswitchLayout::fromSettings (juce::var (bad));
+        const bool badOk = b.rows == 4 && b.cols == 1 && b.count() == 4 && b.label (0) == "X" && b.label (1) == "2"
+                        && b.label (2) == "LONGLA" && b.label (3) == "4" && b.larger == stage::LargerRow::bottom;
+
+        stage::FootswitchLayout big;
+        big.rows = 4; big.cols = 8;
+        big.normalise();   // at most 20 buttons
+        stage::FootswitchLayout one;
+        one.rows = 1; one.cols = 5;
+        one.normalise();
+        one.fillNumbersThenLetters();   // one row: numbers only
+        std::printf ("layout: round-trip %d old-slots %d none %d bad %d max %dx%d one-row %s\n", (int) trip, (int) oldOk, (int) noneOk,
+                     (int) badOk, big.rows, big.cols, one.labels.joinIntoString (",").toRawUTF8());
+    }
+
     return 0;
 }

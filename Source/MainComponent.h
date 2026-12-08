@@ -25,6 +25,7 @@
 #include "PluginWindow.h"
 #include "StageView.h"
 #include "OutputStrips.h"
+#include "SetupCards.h"
 
 class MainComponent : public juce::Component,
                       private juce::Timer,
@@ -47,7 +48,7 @@ private:
     void updatePlaySetlist();
     void updateStage();
     void pressSlot (int slot);   // footswitch button 1, 2, 3...: recalls what the current song assigns to it
-    void applySlotCount (int n);
+    void applyFootswitchLayout (const stage::FootswitchLayout& layout);
     void updateStatusStrip (const juce::StringArray& freshMidi);
     std::map<std::string, juce::Point<float>> savedPositions() const;
     GraphEditor makeEditor();
@@ -97,11 +98,9 @@ private:
     std::vector<float> tunerWindow;   // the most recent input, oldest first
     int tunerFilled = 0;
     pitch::Smoother tunerSmoother;
-    juce::Label tunerLabel;
-    juce::TextButton tunerLearn { "MIDI" }, tunerClear { "x" };
 
     // Setup tab: the fallback for part changes (README section 35).
-    juce::ToggleButton presetMuteToggle { "Mute the outputs during part changes (the old behaviour: tick this if a part change clicks)" };
+    juce::ToggleButton presetMuteToggle { "Mute the outputs during part changes\nThe old behaviour: turn on if a part change clicks." };
 
     // Every current warning: the rig's own, plus switched-on amps that have no capture loaded.
     juce::String currentWarnings();
@@ -167,7 +166,18 @@ private:
     bool masterDirty = false;
     void setMasterDb (int channel, float db);
     void refreshOutputChannels();
-    int slotCount = 8;   // footswitch buttons, saved in settings.json
+    // The footswitch layout (README section 55): rows, columns, the larger row and the labels, in settings.json.
+    stage::FootswitchLayout footswitch = stage::FootswitchLayout::fromSettings (juce::var());
+    int slotCount = 8;   // footswitch.count()
+
+    // ---- The Setup tab's cards (docs/mockups/setup.png) ----------------------------------------------------
+    theme::Card audioCard { "Audio device", "The interface, its channels, and the MIDI inputs to listen to. Saved on every change." };
+    theme::Card volumeCard { "Master output volume", "Kept for every scene; the same faders as the Stage strips. Linear in dB." };
+    theme::Card timesCard { "Switching times", "How part changes and on/off switches fade. Global, not per scene." };
+    theme::Card monitorCard { "MIDI monitor", "Press a switch to see what it sends." };
+    FootswitchLayoutCard footswitchCard { midiRouter };
+    RigSwitchesCard rigSwitchesCard { midiRouter };
+    juce::Viewport selectorViewport;
     // Global switching times (Setup tab), saved in settings.json.
     juce::Label captureFadeLabel, connectionFadeLabel;
     juce::Slider captureFadeSlider, connectionFadeSlider;

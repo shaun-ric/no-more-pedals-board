@@ -108,7 +108,7 @@ public:
         // As in the mockup: 232 px for two outputs (2 x 108 + 16), 64 px minimised.
         return collapsed ? juce::jmax (64, 24 + 20 * (int) strips.size()) : 16 + stripWidth * (int) strips.size();
     }
-    int preferredHeight() const { return 26 + rowHeight * (int) strips.size(); }
+    int preferredHeight() const { return rowHeight * (int) strips.size(); }   // Setup: the card above it has the title
 
     static juce::String textFor (float db) { return db <= offDb ? juce::String ("Off") : juce::String (db, 1) + " dB"; }
 
@@ -118,12 +118,11 @@ public:
 
         if (style == Style::setup)
         {
-            area.removeFromTop (26);   // the heading
             for (auto& s : strips)
             {
-                auto row = area.removeFromTop (rowHeight).withTrimmedBottom (6);
-                s->nameArea = row.removeFromLeft (190);
-                s->meterArea = row.removeFromRight (200).reduced (0, 6);
+                auto row = area.removeFromTop (rowHeight).withTrimmedBottom (8);
+                s->nameArea = row.removeFromLeft (96);
+                s->meterArea = row.removeFromRight (120).reduced (0, 10);
                 row.removeFromRight (12);
                 s->slider.setBounds (row);
             }
@@ -167,15 +166,10 @@ public:
     {
         if (style == Style::setup)
         {
-            g.setColour (juce::Colours::white);
-            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-            g.drawText ("Master output volume (kept for every scene; also on the Stage tab)",
-                        getLocalBounds().removeFromTop (22), juce::Justification::centredLeft);
-
             for (auto& s : strips)
             {
-                g.setColour (juce::Colours::white);
-                g.setFont (juce::FontOptions (14.0f));
+                g.setColour (theme::text);
+                g.setFont (theme::font (theme::type::body + 1.0f, false));
                 g.drawText (s->name, s->nameArea, juce::Justification::centredLeft);
                 drawMeter (g, *s, false);
             }
@@ -265,7 +259,7 @@ private:
     };
 
     static constexpr int stripWidth = 108;
-    static constexpr int rowHeight = 36;
+    static constexpr int rowHeight = 40;
     static constexpr float floorDb = -60.0f;
 
     void updateVisibility()

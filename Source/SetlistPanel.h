@@ -21,10 +21,14 @@ class SetlistPanel : public juce::Component,
 {
 public:
     std::function<void()> onSetlistChanged;   // the current setlist was switched, or its entries edited
-    std::function<void (int)> onSlotCountChanged;   // the number of footswitch buttons was changed
-
     int slotCount() const noexcept { return slots.count(); }
-    void setSlotCount (int n) { slots.setCount (n); }
+    // The footswitch layout from the Setup tab (README section 55): how many buttons, and their labels.
+    void setFootswitches (int n, const juce::StringArray& labels)
+    {
+        slots.setCount (n);
+        slots.setLabels (labels);
+        resized();
+    }
 
     SetlistPanel (Library& lib, SceneManager& scenes, SetlistManager& lists, MidiRouter& midi, Rig& rigToUse)
         : library (lib), sceneManager (scenes), setlists (lists), router (midi), rig (rigToUse)
@@ -52,7 +56,6 @@ public:
         slotsViewport.setScrollBarsShown (true, false);
         addAndMakeVisible (slotsViewport);
 
-        slots.onCountChanged = [this] (int n) { if (onSlotCountChanged) onSlotCountChanged (n); };
         slots.onAssign = [this] (int slot, const juce::String& presetId)
         {
             const int row = list.getSelectedRow();
@@ -271,7 +274,7 @@ public:
         area.removeFromBottom (6);
 
         // The footswitch buttons take the lower part of what is left (it scrolls if it does not fit).
-        const int slotsH = juce::jlimit (150, 420, area.getHeight() * 45 / 100);
+        const int slotsH = juce::jlimit (120, 360, slots.layout (juce::jmax (100, area.getWidth() - 12), false));
         slotsViewport.setBounds (area.removeFromBottom (slotsH));
         area.removeFromBottom (6);
         slots.setSize (slotsViewport.getMaximumVisibleWidth(), slots.layout (slotsViewport.getMaximumVisibleWidth(), false));
@@ -496,7 +499,7 @@ private:
     juce::TextButton newButton, deleteButton, addButton, addCurrentButton, upButton, downButton, removeButton, renameButton, goButton;
     juce::TextButton nextLearn, prevLearn, nextClear, prevClear;
     juce::ListBox list;
-    SlotsPanel slots { library, router };
+    SlotsPanel slots { library };
     juce::Viewport slotsViewport;
 
     juce::StringArray setlistIds, sceneIds, presetIds;

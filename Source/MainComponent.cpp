@@ -77,7 +77,10 @@ MainComponent::MainComponent()
 
     selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, 2, 0, 2,
                                                                      true, false, false, false);
-    addAndMakeVisible (*selector);
+    // On the Setup tab, in the Audio device card; it scrolls if the card is shorter than it needs.
+    selectorViewport.setViewedComponent (selector.get(), false);
+    selectorViewport.setScrollBarsShown (true, false);
+    addChildComponent (selectorViewport);
 
     // ---- Generic controls and meters: built whenever the graph changes -----------
     viewport.setScrollBarsShown (true, false);
@@ -355,7 +358,6 @@ MainComponent::MainComponent()
 
     // ---- Setlist tab ------------------------------------------------------------
     setlistPanel.onSetlistChanged = [this] { saveSettings(); reportSetlistProblems(); };
-    setlistPanel.onSlotCountChanged = [this] (int n) { applySlotCount (n); };
     addChildComponent (setlistPanel);
 
     addAndMakeVisible (statusStrip);
@@ -392,16 +394,6 @@ MainComponent::MainComponent()
     addChildComponent (connectionFadeLabel);
 
     // ---- Setup tab: the tuner's footswitch, and the fallback for part changes -----------------------
-    tunerLabel.setText ("Tuner footswitch", juce::dontSendNotification);
-    tunerLearn.onClick = [this]
-    {
-        if (midiRouter.learningParam() == "tuner")
-            midiRouter.cancelLearn();
-        else
-            midiRouter.startLearn ("tuner", false);
-    };
-    tunerClear.onClick = [this] { midiRouter.clearSceneBinding ("tuner"); };
-
     presetMuteToggle.onClick = [this]
     {
         if (auto* p = rig.params().find ("rig/presetMute"))
@@ -409,10 +401,17 @@ MainComponent::MainComponent()
         saveSettings();
     };
 
-    addChildComponent (tunerLabel);
-    addChildComponent (tunerLearn);
-    addChildComponent (tunerClear);
     addChildComponent (presetMuteToggle);
+
+    // ---- Setup tab: the footswitch layout and the rig's own switches (README section 55) -----------------------
+    footswitchCard.onChanged = [this] (const stage::FootswitchLayout& f) { applyFootswitchLayout (f); };
+    addChildComponent (footswitchCard);
+    addChildComponent (rigSwitchesCard);
+    for (auto* card : { &audioCard, &volumeCard, &timesCard, &monitorCard })
+    {
+        addChildComponent (*card);
+        card->toBack();   // behind the controls placed on it
+    }
 
     // ---- Edit tab: graph picture and toolbar ------------------------------------
     graphView.onSelect = [this] (const GraphSelection&)
@@ -588,15 +587,16 @@ void MainComponent::updateTabVisibility()
 
     setlistPanel.setVisible (setlistTab);
 
-    selector->setVisible (setup);
+    selectorViewport.setVisible (setup);
     midiBox.setVisible (setup);
+    for (juce::Component* c : { (juce::Component*) &audioCard, (juce::Component*) &volumeCard, (juce::Component*) &timesCard,
+                                (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard })
+        c->setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
-                                (juce::Component*) &tunerLabel, (juce::Component*) &tunerLearn,
                                 (juce::Component*) &presetMuteToggle })
         c->setVisible (setup);
 
-    tunerClear.setVisible (setup && midiRouter.sceneBindingText ("tuner").isNotEmpty());
 
     for (juce::Component* c : { (juce::Component*) &resetButton, (juce::Component*) &loopback,
                                 (juce::Component*) &loopInLabel, (juce::Component*) &loopOutLabel,
@@ -884,36 +884,54 @@ void MainComponent::resized()
             break;
         }
 
-        case tabSetup:   // Setup
+        case tabSetup:   // Setup: three columns of cards (docs/mockups/setup.png; 508 px columns at 1600 x 1000)
         {
-            midiBox.setBounds (area.removeFromRight (460));
-            area.removeFromRight (12);
+            const int gap = 28, cardGap = 12;
+            const int colW = (area.getWidth() - 2 * gap) / 3;
+            auto col1 = area.removeFromLeft (colW);
+            area.removeFromLeft (gap);
+            auto col2 = area.removeFromLeft (colW);
+            area.removeFromLeft (gap);
+            auto col3 = area;
 
-            setupStrips.setBounds (area.removeFromBottom (setupStrips.preferredHeight()));
-            area.removeFromBottom (8);
+            // Column 1: switching times (bottom), master output volume, the audio device (the rest).
+            {
+                timesCard.setSize (col1.getWidth(), 10);
+                const int timesH = timesCard.headerHeight() + 3 * 40 + 16 + 8;
+                timesCard.setBounds (col1.removeFromBottom (timesH));
+                col1.removeFromBottom (cardGap);
+                auto c = timesCard.content();
+                auto row = [&c] (int h) { auto r = c.removeFromTop (h); c.removeFromTop (10); return r; };
+                auto r1 = row (30);
+                captureFadeLabel.setBounds (r1.removeFromLeft (190));
+                captureFadeSlider.setBounds (r1);
+                auto r2 = row (30);
+                connectionFadeLabel.setBounds (r2.removeFromLeft (190));
+                connectionFadeSlider.setBounds (r2);
+                presetMuteToggle.setBounds (row (40));
+            }
+            {
+                volumeCard.setSize (col1.getWidth(), 10);
+                const int volH = volumeCard.headerHeight() + setupStrips.preferredHeight() + 16;
+                volumeCard.setBounds (col1.removeFromBottom (volH));
+                col1.removeFromBottom (cardGap);
+                setupStrips.setBounds (volumeCard.content());
+            }
+            audioCard.setBounds (col1);
+            {
+                const auto c = audioCard.content();
+                selectorViewport.setBounds (c);
+                selector->setSize (selectorViewport.getMaximumVisibleWidth(), juce::jmax (selector->getHeight(), 100));
+            }
 
-            auto fades = area.removeFromBottom (142);
-            area.removeFromBottom (8);
-            selector->setBounds (area);
+            // Column 2: the footswitch layout, then the rig's own switches.
+            footswitchCard.setBounds (col2.removeFromTop (footswitchCard.preferredHeight (col2.getWidth())));
+            col2.removeFromTop (cardGap);
+            rigSwitchesCard.setBounds (col2.withHeight (juce::jmin (col2.getHeight(), rigSwitchesCard.preferredHeight (col2.getWidth()))));
 
-            auto r1 = fades.removeFromTop (30);
-            fades.removeFromTop (6);
-            captureFadeLabel.setBounds (r1.removeFromLeft (190));
-            captureFadeSlider.setBounds (r1);
-
-            auto r2 = fades.removeFromTop (30);
-            connectionFadeLabel.setBounds (r2.removeFromLeft (190));
-            connectionFadeSlider.setBounds (r2);
-            fades.removeFromTop (6);
-
-            auto r3 = fades.removeFromTop (30);
-            tunerLabel.setBounds (r3.removeFromLeft (190));
-            tunerLearn.setBounds (r3.removeFromLeft (110));
-            r3.removeFromLeft (4);
-            tunerClear.setBounds (r3.removeFromLeft (24));
-            fades.removeFromTop (6);
-
-            presetMuteToggle.setBounds (fades.removeFromTop (30));
+            // Column 3: the MIDI monitor.
+            monitorCard.setBounds (col3);
+            midiBox.setBounds (monitorCard.content());
             break;
         }
 
@@ -1378,11 +1396,16 @@ void MainComponent::updatePlaySetlist()
     playView.setScenes (names, sceneIds, sceneManager.currentSceneId());
 }
 
-void MainComponent::applySlotCount (int n)
+// The footswitch layout was changed on the Setup tab (README section 55).
+void MainComponent::applyFootswitchLayout (const stage::FootswitchLayout& layout)
 {
-    slotCount = juce::jlimit (1, SlotsPanel::maxSlots, n);
+    footswitch = layout;
+    footswitch.normalise();
+    slotCount = footswitch.count();
+    setlistPanel.setFootswitches (slotCount, footswitch.labels);
     saveSettings();
     updateStage();
+    resized();
 }
 
 // A footswitch button. In a song, it recalls the scene preset the song assigns to it (nothing if the button is
@@ -1424,11 +1447,13 @@ void MainComponent::updateStage()
     StageView::Song song;
     std::vector<StageView::Button> buttons ((size_t) slotCount);
 
+    // The grid and labels from the footswitch layout on the Setup tab (README section 55).
     StageView::Grid grid;
-    stage::defaultShape (slotCount, grid.rows, grid.cols);
-    grid.larger = grid.rows == 2 ? stage::LargerRow::bottom : stage::LargerRow::none;
+    grid.rows = footswitch.rows;
+    grid.cols = footswitch.cols;
+    grid.larger = footswitch.larger;
     for (int k = 0; k < slotCount; ++k)
-        buttons[(size_t) k].label = juce::String (k + 1);
+        buttons[(size_t) k].label = footswitch.label (k);
 
     const auto presets = library.listScenePresets (sceneManager.currentSceneId());
     const juce::String playingPreset = rig.getCurrentScenePreset();
@@ -1539,14 +1564,16 @@ void MainComponent::loadSettings()
         stageStrips.setCollapsed ((bool) v.getProperty ("outputStripsMinimised", juce::var (false)));
         setlists.load (v.getProperty ("setlist", juce::var()).toString());
         reportSetlistProblems();
-        slotCount = juce::jlimit (1, SlotsPanel::maxSlots, (int) v.getProperty ("slots", juce::var (8)));
+        footswitch = stage::FootswitchLayout::fromSettings (v);   // or the old "slots" count (README section 55)
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
         savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
         savedEntryPresetFor = (int) v.getProperty ("entryPresetFor", juce::var (-1));
     }
 
-    setlistPanel.setSlotCount (slotCount);
+    slotCount = footswitch.count();
+    footswitchCard.setLayout (footswitch);
+    setlistPanel.setFootswitches (slotCount, footswitch.labels);
 }
 
 // The setlist entry that was playing when the app closed, if settings.json names one and it still exists.
@@ -1657,7 +1684,8 @@ void MainComponent::saveSettings()
     }
     o->setProperty ("outputStripsMinimised", stageStrips.isCollapsed());
     o->setProperty ("setlist", setlists.hasSetlist() ? setlists.setlist().id : juce::String());
-    o->setProperty ("slots", slotCount);
+    o->setProperty ("slots", slotCount);                  // the number of buttons, for older versions
+    o->setProperty ("footswitch", footswitch.toVar());    // rows, columns, larger row, labels (README section 55)
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
     o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
@@ -2074,7 +2102,7 @@ void MainComponent::timerCallback()
 {
     checkAudioDevice();
 
-    if (selector != nullptr)
+    if (selector != nullptr && currentTab() == tabSetup)
         lockWheel (*selector);
 
     refreshSceneLists();
@@ -2122,15 +2150,9 @@ void MainComponent::timerCallback()
     updateStatusStrip (fresh);
     logChanges();
 
-    // The tuner's MIDI button on the Setup tab.
-    {
-        const bool learning = midiRouter.learningParam() == "tuner";
-        const juce::String bound = midiRouter.sceneBindingText ("tuner");
-        tunerLearn.setButtonText (learning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
-        tunerLearn.setColour (juce::TextButton::buttonColourId,
-                              learning ? theme::live : bound.isNotEmpty() ? theme::bound : theme::raised);
-        tunerClear.setVisible (currentTab() == tabSetup && bound.isNotEmpty());
-    }
+    // The MIDI learn buttons on the Setup tab.
+    footswitchCard.refresh();
+    rigSwitchesCard.refresh();
 
     if (fresh.size() > 0)
     {

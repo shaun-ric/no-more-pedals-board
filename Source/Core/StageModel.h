@@ -120,4 +120,103 @@ namespace stage
         }
         return presetName;
     }
+
+    // ---- The footswitch layout (README section 55) -------------------------------------------------------------
+    // How the player's controller looks: a grid of rows x columns, which row the Stage tab draws larger, and the
+    // label printed on each switch. Button n (from 1) is the n-th switch counted row by row from the top left; its
+    // MIDI binding is the global "slot:n", whatever its label. Kept in settings.json as "footswitch"; "slots" (the
+    // number of buttons, written by older versions) is still read when "footswitch" is missing, and still written.
+    struct FootswitchLayout
+    {
+        static constexpr int maxRows = 4, maxCols = 8, maxButtons = 20, maxLabelLength = 6;
+
+        int rows = 2, cols = 4;
+        LargerRow larger = LargerRow::bottom;
+        juce::StringArray labels;   // one per button; an empty label shows the button's number
+
+        int count() const noexcept { return rows * cols; }
+
+        juce::String label (int index) const
+        {
+            const auto l = index >= 0 && index < labels.size() ? labels[index].trim() : juce::String();
+            return l.isNotEmpty() ? l : juce::String (index + 1);
+        }
+
+        // Rows and columns within limits, one label per button (kept where they were, numbered where new).
+        void normalise()
+        {
+            rows = juce::jlimit (1, maxRows, rows);
+            cols = juce::jlimit (1, maxCols, cols);
+            while (rows * cols > maxButtons)
+                --cols;
+            while (labels.size() > count())
+                labels.remove (labels.size() - 1);
+            while (labels.size() < count())
+                labels.add (juce::String (labels.size() + 1));
+            for (auto& l : labels)
+                l = l.trim().substring (0, maxLabelLength);
+        }
+
+        // Quick fills: 1 to n; or numbers on every row but the last, and letters A, B... on the last row (the
+        // MIDI Captain: 1-4 on top, A-D below).
+        void fillNumbers()
+        {
+            labels.clear();
+            for (int i = 0; i < count(); ++i)
+                labels.add (juce::String (i + 1));
+        }
+
+        void fillNumbersThenLetters()
+        {
+            fillNumbers();
+            if (rows < 2)
+                return;
+            for (int c = 0; c < cols && c < 26; ++c)
+                labels.set ((rows - 1) * cols + c, juce::String::charToString ((juce::juce_wchar) ('A' + c)));
+        }
+
+        static const char* largerName (LargerRow r) { return r == LargerRow::top ? "top" : r == LargerRow::bottom ? "bottom" : "none"; }
+
+        juce::var toVar() const
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("rows", rows);
+            o->setProperty ("columns", cols);
+            o->setProperty ("largerRow", largerName (larger));
+            juce::Array<juce::var> list;
+            for (int i = 0; i < count(); ++i)
+                list.add (label (i));
+            o->setProperty ("labels", list);
+            return juce::var (o);
+        }
+
+        // From the whole settings.json object. Without "footswitch": the old "slots" count in the shape the Stage
+        // tab always drew it, numbered 1 to n, the bottom row larger when there are two rows.
+        static FootswitchLayout fromSettings (const juce::var& settings)
+        {
+            FootswitchLayout f;
+            const auto fs = settings.getProperty ("footswitch", juce::var());
+
+            if (fs.isObject())
+            {
+                f.rows = (int) fs.getProperty ("rows", juce::var (2));
+                f.cols = (int) fs.getProperty ("columns", juce::var (4));
+                const auto larger = fs.getProperty ("largerRow", juce::var ("bottom")).toString();
+                f.larger = larger == "top" ? LargerRow::top : larger == "none" ? LargerRow::none : LargerRow::bottom;
+                if (const auto* list = fs.getProperty ("labels", juce::var()).getArray())
+                    for (const auto& l : *list)
+                        f.labels.add (l.toString());
+            }
+            else
+            {
+                const int n = juce::jlimit (1, maxButtons, (int) settings.getProperty ("slots", juce::var (8)));
+                defaultShape (n, f.rows, f.cols);
+                f.larger = f.rows == 2 ? LargerRow::bottom : LargerRow::none;
+                // An odd old count (say 7) becomes a full grid (2 x 4): the extra button is simply unassigned.
+            }
+
+            f.normalise();
+            return f;
+        }
+    };
 }

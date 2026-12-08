@@ -598,3 +598,22 @@ The designer's mockups (`docs/mockups/`, approved) are now the app's look. Every
 **What changes for you:** the bottom row of footswitch buttons is larger than the top row when there are two rows; part names are shorter. Nothing moves between songs.
 
 **To test on the rig:** look at the Stage tab full screen and compare it with `docs/mockups/stage-playing.png`. Drag each output fader: the cap stays under your finger and the value follows the scale. Minimise and reopen the strips. Look at each other tab for anything unreadable (dark text on dark, clipped labels). Fonts on Windows are a little narrower than in the mockup. Failure looks like a fader whose cap is not where its value is on the scale, or text that cannot be read.
+
+## 55. Footswitch layout and labels on the Setup tab
+
+Your controller is now described once, on the **Setup** tab, in the **Footswitch layout** card (`docs/mockups/setup.png`):
+
+- **Rows** and **Columns** (up to 4 x 8, at most 20 buttons). The Stage buttons are drawn in this shape. This replaces the "Footswitch buttons" count that was on the Setlist tab.
+- **Larger row on Stage**: the bottom row (the default with two rows, section 54), the top row, or all rows the same.
+- **A label for each button**, as printed on the switch. Click the label and type (up to 6 characters, Enter to keep it). **Fill labels** has two quick fills: "1 to 8", and "1-4 top, A-D bottom" for the MIDI Captain (numbers on the upper rows, letters on the bottom row). The default is plain 1 to 8; set "1-4 top, A-D bottom" yourself for the MIDI Captain. The arrow (bank) switches are not RigBench buttons and are left out.
+- **MIDI learn for each button** sits in its cell (click MIDI, press the switch; x clears it). **This moved here from the Setlist tab.** The bindings are the same ones (button n is still `slot:n` in `midi-map.json`), so switches you already learned keep working; nothing is migrated or renamed. A label is only what is drawn: button 5 is button 5 whether it says "5" or "A".
+
+A second card, **Footswitches for the whole rig**, has the Tuner switch (moved from the old Setup row) and Next song / Previous song (the same bindings as the Setlist tab, which keeps its own buttons for them).
+
+The Setlist tab still assigns a scene preset to each button of each song; its rows now show the button labels.
+
+The Setup tab is laid out in three columns of cards: Audio device, Master output volume and Switching times; Footswitch layout and the rig's switches; the MIDI monitor. The audio device selector scrolls inside its card if it needs more room.
+
+**Stored in** `settings.json` as `"footswitch": {"rows", "columns", "largerRow", "labels"}`. `"slots"` (the number of buttons) is still written, so an older build reads the right count; if `"footswitch"` is missing (a settings file from before), the old count is used in the shape the Stage tab always drew it.
+
+**To test on the rig:** on Setup, choose 2 rows x 4 columns and press "1-4 top, A-D bottom": the Stage tab shows 1-4 above and A-D below, the bottom row larger. Press each MIDI Captain switch: the right Stage button acts (they were learned before and should still be). Learn one again from its Setup cell to check learning there. Failure looks like a switch that no longer works after this update (please send `midi-map.json`).

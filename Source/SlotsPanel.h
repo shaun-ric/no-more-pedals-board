@@ -7,44 +7,22 @@
 #include <vector>
 
 #include "Core/Library.h"
-#include "MidiRouter.h"
 #include "Theme.h"
 
-// The footswitch buttons, on the Setlist tab. Two parts:
-//  - how many buttons the pedal has, and a MIDI learn button for each (global: learned once);
-//  - for the selected setlist entry (a song), which scene preset each button recalls.
+// The footswitch buttons, on the Setlist tab: for the selected setlist entry (a song), which scene preset each
+// button recalls. The number of buttons, their labels and their MIDI learn are set on the Setup tab
+// (Footswitch layout, README section 55); the bindings are global, so they are learned once.
 class SlotsPanel : public juce::Component
 {
 public:
-    std::function<void (int)> onCountChanged;                                   // the number of buttons was changed
     std::function<void (int slotIndex, const juce::String& presetId)> onAssign;  // slotIndex from 0; empty = nothing
 
-    SlotsPanel (Library& lib, MidiRouter& midi) : library (lib), router (midi)
+    explicit SlotsPanel (Library& lib) : library (lib)
     {
-        countLabel.setText ("Footswitch buttons", juce::dontSendNotification);
-        learnLabel.setText ("Learn each button: click it, then press the switch on the pedal.", juce::dontSendNotification);
-        assignLabel.setText ("Scene presets the selected entry's buttons recall:", juce::dontSendNotification);
-        learnLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8bcc2));
-        assignLabel.setColour (juce::Label::textColourId, juce::Colour (0xffb8bcc2));
-
-        for (int n = 1; n <= maxSlots; ++n)
-            countBox.addItem (juce::String (n), n);
-
-        countBox.setScrollWheelEnabled (false);
-        countBox.onChange = [this]
-        {
-            const int n = countBox.getSelectedId();
-            if (n >= 1 && n != slotCount)
-            {
-                setCount (n);
-                if (onCountChanged)
-                    onCountChanged (n);
-            }
-        };
-
-        for (auto* c : std::initializer_list<juce::Component*> { &countLabel, &countBox, &learnLabel, &assignLabel })
-            addAndMakeVisible (*c);
-
+        assignLabel.setText ("Scene presets the selected entry's buttons recall (the buttons' layout, labels and MIDI are on the Setup tab):",
+                             juce::dontSendNotification);
+        assignLabel.setColour (juce::Label::textColourId, theme::textDim);
+        addAndMakeVisible (assignLabel);
         setCount (8);
     }
 
@@ -52,33 +30,30 @@ public:
 
     int count() const noexcept { return slotCount; }
 
+    // The buttons' labels from the footswitch layout ("1", "A"...): one per button.
+    void setLabels (const juce::StringArray& newLabels)
+    {
+        labelsText = newLabels;
+        for (size_t k = 0; k < labels.size(); ++k)
+            labels[k]->setText (labelFor ((int) k), juce::dontSendNotification);
+    }
+
     void setCount (int n)
     {
         n = juce::jlimit (1, maxSlots, n);
+        if (n == slotCount && ! combos.empty())
+            return;
         slotCount = n;
-        countBox.setSelectedId (n, juce::dontSendNotification);
 
-        learn.clear();
         labels.clear();
         combos.clear();
 
         for (int k = 0; k < n; ++k)
         {
-            auto b = std::make_unique<juce::TextButton> (juce::String (k + 1) + ": MIDI");
-            const std::string target = "slot:" + std::to_string (k + 1);
-            b->onClick = [this, target]
-            {
-                if (router.learningParam() == target)
-                    router.cancelLearn();
-                else
-                    router.startLearn (target, false);
-            };
-            addAndMakeVisible (*b);
-            learn.push_back (std::move (b));
-
             auto l = std::make_unique<juce::Label>();
-            l->setText (juce::String (k + 1), juce::dontSendNotification);
+            l->setText (labelFor (k), juce::dontSendNotification);
             l->setJustificationType (juce::Justification::centredRight);
+            l->setFont (theme::font (theme::type::secondary));
             addAndMakeVisible (*l);
             labels.push_back (std::move (l));
 
@@ -110,21 +85,7 @@ public:
         fillCombos();
     }
 
-    void refresh()
-    {
-        for (size_t k = 0; k < learn.size(); ++k)
-        {
-            const std::string target = "slot:" + std::to_string (k + 1);
-            const bool learning = router.learningParam() == target;
-            const juce::String bound = router.sceneBindingText (target);
-
-            learn[k]->setButtonText (juce::String ((int) k + 1) + ": " + (learning ? juce::String ("Learning...")
-                                                                          : bound.isNotEmpty() ? bound : juce::String ("MIDI")));
-            learn[k]->setColour (juce::TextButton::buttonColourId,
-                                 learning ? theme::live
-                                          : bound.isNotEmpty() ? theme::bound : theme::raised);
-        }
-    }
+    void refresh() {}
 
     // Height needed for `width` (and lays the parts out when apply is true).
     int layout (int width, bool apply)
@@ -132,25 +93,8 @@ public:
         int y = 4;
         const int h = 28, gap = 6;
 
-        auto place = [&] (juce::Component& c, int x, int w) { if (apply) c.setBounds (x, y, w, h); };
-
-        place (countLabel, 0, 150);
-        place (countBox, 154, 90);
-        y += h + gap;
-
-        place (learnLabel, 0, width);
-        y += h;
-
-        const int cols = juce::jmax (1, juce::jmin (4, slotCount));
-        const int cellW = (width - gap * (cols - 1)) / cols;
-        for (int k = 0; k < slotCount; ++k)
-        {
-            if (apply)
-                learn[(size_t) k]->setBounds ((k % cols) * (cellW + gap), y + (k / cols) * (h + gap), cellW, h);
-        }
-        y += ((slotCount + cols - 1) / cols) * (h + gap) + gap;
-
-        place (assignLabel, 0, width);
+        if (apply)
+            assignLabel.setBounds (0, y, width, h);
         y += h;
 
         const int aCols = width > 700 ? 2 : 1;
@@ -160,8 +104,8 @@ public:
             {
                 const int x = (k % aCols) * (aW + gap);
                 const int yy = y + (k / aCols) * (h + gap);
-                labels[(size_t) k]->setBounds (x, yy, 30, h);
-                combos[(size_t) k]->setBounds (x + 34, yy, aW - 34, h);
+                labels[(size_t) k]->setBounds (x, yy, 44, h);
+                combos[(size_t) k]->setBounds (x + 50, yy, aW - 50, h);
             }
         y += ((slotCount + aCols - 1) / aCols) * (h + gap);
 
@@ -171,6 +115,11 @@ public:
     void resized() override { layout (getWidth(), true); }
 
 private:
+    juce::String labelFor (int k) const
+    {
+        return k < labelsText.size() && labelsText[k].isNotEmpty() ? labelsText[k] : juce::String (k + 1);
+    }
+
     void fillCombos()
     {
         presetIds.clear();
@@ -204,17 +153,14 @@ private:
     }
 
     Library& library;
-    MidiRouter& router;
 
-    int slotCount = 8;
+    int slotCount = 0;
     bool hasEntry = false, suppress = false;
     juce::String entryScene;
     std::vector<juce::String> entrySlots;
-    juce::StringArray presetIds;
+    juce::StringArray presetIds, labelsText;
 
-    juce::Label countLabel, learnLabel, assignLabel;
-    juce::ComboBox countBox;
-    std::vector<std::unique_ptr<juce::TextButton>> learn;
+    juce::Label assignLabel;
     std::vector<std::unique_ptr<juce::Label>> labels;
     std::vector<std::unique_ptr<juce::ComboBox>> combos;
 };

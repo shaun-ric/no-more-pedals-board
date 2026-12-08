@@ -142,6 +142,54 @@ namespace theme
         icon::Kind kind;
     };
 
+    // A section card on the Setup tab (setup.png): the surface colour, radius 10, a title and a line or two of
+    // explanation. It only paints; the controls are placed on top of it. headerHeight() is where they start.
+    class Card : public juce::Component
+    {
+    public:
+        Card (juce::String titleText, juce::String subText = {}) : title (std::move (titleText)), sub (std::move (subText))
+        {
+            setInterceptsMouseClicks (false, false);
+        }
+
+        void setTexts (const juce::String& t, const juce::String& s) { title = t; sub = s; repaint(); }
+
+        int headerHeight() const
+        {
+            if (sub.isEmpty())
+                return 16 + 26 + 8;
+            juce::AttributedString a;
+            a.append (sub, font (type::body, false));
+            juce::TextLayout tl;
+            tl.createLayout (a, (float) juce::jmax (100, getWidth() - 32));
+            return 16 + 26 + (int) std::ceil (tl.getHeight()) + 12;
+        }
+
+        juce::Rectangle<int> content() const
+        {
+            return getBounds().withTrimmedTop (headerHeight()).reduced (16, 0).withTrimmedBottom (16);
+        }
+
+        void paint (juce::Graphics& g) override
+        {
+            g.setColour (surface);
+            g.fillRoundedRectangle (getLocalBounds().toFloat(), radius::tile);
+            g.setColour (text);
+            g.setFont (font (18.0f));
+            g.drawText (title, 16, 14, getWidth() - 32, 26, juce::Justification::centredLeft);
+            if (sub.isNotEmpty())
+            {
+                g.setColour (textDim);
+                g.setFont (font (type::body, false));
+                g.drawFittedText (sub, juce::Rectangle<int> (16, 42, getWidth() - 32, headerHeight() - 50),
+                                  juce::Justification::topLeft, 4, 1.0f);
+            }
+        }
+
+    private:
+        juce::String title, sub;
+    };
+
     // ---- The LookAndFeel ------------------------------------------------------------------------------------------
     class LookAndFeel : public juce::LookAndFeel_V4
     {
