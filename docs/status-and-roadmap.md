@@ -26,6 +26,8 @@ Instrument MIDI channel setting, linear-in-dB master faders that follow the poin
 - README 60: Play tab hidden behind Setup > Display > Show the Play tab (off by default).
 - README 61: opt-in start at login (HKCU Run) and restart after a crash (RegisterApplicationRestart); Windows branch NOT compiled here.
 
+Next for this branch: Setlist restyle (`setlist.png`), Edit icons (`edit.png`), All notes off switch, Loading for Setlist/PC song changes; see the plan's "Session 2 result". Open question: the older unmarked MIDI entries (README 59).
+
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.
 - Possible transient on re-enabling a capture (amp has no `onActivate` reset). More exposed since part changes stopped muting the outputs (README section 35).
