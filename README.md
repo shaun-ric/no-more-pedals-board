@@ -643,3 +643,13 @@ Before, pressing a part button showed nothing until the part was playing; on a s
 **What changes for you:** nothing in what the buttons do; only what they show while a change is on its way.
 
 **To test on the rig:** press a part: a short "Loading..." (it may be too quick to see on parts that load nothing). Change song with Next: the song box shows Loading until the song is ready. To see "Not loaded", assign a button to a preset, then delete that preset on the Edit tab and press the button. Failure looks like Loading that never goes away, or "Not loaded" on a part that is in fact playing.
+
+## 58. The tuner display, redrawn
+
+The tuner on the Stage tab looks like `docs/mockups/stage-tuner.png` and `stage-tuner-in-tune.png`. It behaves exactly as before (section 36): the outputs are muted, and a touch on it, the tuner switch or a part change leaves it.
+
+- A top line you can read standing up: an amber **TUNER** label with a tuning-fork sign, a muted-speaker sign and **Outputs muted**, and how to leave.
+- The note is larger. The scale has **FLAT** and **SHARP** at its ends, labelled ticks every 10 cents (-50 to +50), a green band for 3 cents either side and an amber band for 10.
+- The reading says which way to turn: "8 cents flat · tune up" with an arrow, or "6 cents sharp · tune down". Within 3 cents it says **In tune** (before, only at exactly 0) and a thick green border goes round the whole display, so it can be read at a glance.
+
+**To test on the rig:** turn the tuner on and tune a string from flat to sharp: the needle, the colours and the words follow, and the green border appears when the string is in tune. Failure looks like a needle on the wrong side of the scale, or "tune up" on a sharp string.

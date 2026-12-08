@@ -490,62 +490,147 @@ private:
         g.drawText (text, line, juce::Justification::centredLeft, true);
     }
 
-    // The note name large in the middle, and a needle on a scale from 50 cents flat to 50 cents sharp. Green
-    // within 3 cents, amber within 10, red beyond.
+    // The tuner display (docs/mockups/stage-tuner.png): what it is and how to leave it, the note large in the middle,
+    // a scale from 50 cents flat to 50 cents sharp with labelled ticks, a green band for +-3 cents and an amber band
+    // for +-10, the needle, and the reading in words with the direction to turn. Green within 3 cents (and a green
+    // border round the whole display), amber within 10, red beyond. Positions follow the mockup at its 684 px height
+    // and scale with the space available. Drawing only: the tuner behaves as before.
     void paintTuner (juce::Graphics& g)
     {
-        auto r = tunerArea;
-        g.setColour (juce::Colour (0xff181a1d));
-        g.fillRoundedRectangle (r.toFloat(), 12.0f);
+        using namespace theme;
+        const auto T = tunerArea;
+        const float k = juce::jlimit (0.5f, 1.4f, (float) T.getHeight() / 684.0f);
+        auto ky = [&] (float y) { return (float) T.getY() + y * k; };
 
         const bool heard = tunerNote.isNotEmpty();
         const float off = std::abs (tunerCents);
-        const auto colour = ! heard ? juce::Colour (0xff4a4e54)
-                          : off <= 3.0f ? juce::Colour (0xff3fd06a)
-                          : off <= 10.0f ? juce::Colour (0xffe0b030) : juce::Colour (0xffe05a4a);
+        const bool inTune = heard && off <= 3.0f;
+        const auto colour = ! heard ? textOff : inTune ? ok : off <= 10.0f ? warn : danger;
 
-        auto inner = r.reduced (24, 16);
+        g.setColour (overlay);
+        g.fillRoundedRectangle (T.toFloat(), radius::stage);
+        g.setColour (inTune ? ok : line);
+        const float border = inTune ? 6.0f : 2.0f;
+        g.drawRoundedRectangle (T.toFloat().reduced (border * 0.5f), radius::stage, border);
 
-        g.setColour (juce::Colour (0xffb8bcc2));
-        g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-        g.drawText ("TUNER   outputs muted   touch here, press the tuner switch, or change part to leave",
-                    inner.removeFromTop (26), juce::Justification::centred);
+        // Top line: the TUNER label, "Outputs muted", and how to leave.
+        {
+            auto top = juce::Rectangle<int> (T.getX() + 24, (int) ky (20.0f), T.getWidth() - 48, 36);
+            g.setFont (font (type::value));
+            const int labelW = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), "TUNER") + 20 + 8 + 24;
+            auto pill = top.removeFromLeft (labelW);
+            g.setColour (live);
+            g.fillRoundedRectangle (pill.toFloat(), radius::control);
+            auto inPill = pill.reduced (12, 4);
+            icon::draw (g, icon::Kind::fork, inPill.removeFromLeft (20).toFloat(), juce::Colours::black);
+            inPill.removeFromLeft (8);
+            g.setColour (juce::Colours::black);
+            g.drawText ("TUNER", inPill, juce::Justification::centredLeft);
 
-        auto scale = inner.removeFromBottom (juce::jmin (110, inner.getHeight() / 3));
-        auto readout = scale.removeFromBottom (30);
+            top.removeFromLeft (14);
+            icon::draw (g, icon::Kind::mute, top.removeFromLeft (22).toFloat(), textDim);
+            top.removeFromLeft (8);
+            g.setColour (textDim);
+            const int mutedW = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), "Outputs muted") + 4;
+            g.drawText ("Outputs muted", top.removeFromLeft (mutedW), juce::Justification::centredLeft);
 
+            g.setFont (font (18.0f, false));
+            g.drawText ("Touch here, press the tuner switch, or change part to leave", top, juce::Justification::centredRight, true);
+        }
+
+        // The note.
         g.setColour (colour);
-        g.setFont (juce::FontOptions ((float) juce::jlimit (60, 220, inner.getHeight() - 10), juce::Font::bold));
-        g.drawText (heard ? tunerNote : juce::String ("--"), inner, juce::Justification::centred);
+        g.setFont (font (juce::jlimit (90.0f, 290.0f, 290.0f * k)));
+        g.drawText (heard ? tunerNote : juce::String ("--"),
+                    juce::Rectangle<float> ((float) T.getX(), ky (80.0f), (float) T.getWidth(), 330.0f * k),
+                    juce::Justification::centred);
 
-        // The scale: a track, a mark every 10 cents, a taller one in the middle, and the needle.
-        const auto track = scale.reduced (20, 0).toFloat();
-        const float midX = track.getCentreX(), y = track.getCentreY();
-        g.setColour (juce::Colour (0xff3a3d42));
-        g.fillRoundedRectangle (track.getX(), y - 4.0f, track.getWidth(), 8.0f, 4.0f);
+        // The scale.
+        const float sx = (float) T.getX() + 120.0f, sw = (float) T.getWidth() - 240.0f, sy = ky (480.0f);
+        const float mid = sx + sw * 0.5f;
+        auto px = [&] (float c) { return mid + sw * 0.5f * c / 50.0f; };
+
+        g.setFont (font (type::value));
+        g.setColour (textDim);
+        g.drawText ("FLAT", juce::Rectangle<float> ((float) T.getX() + 24.0f, sy - 20.0f, 90.0f, 40.0f), juce::Justification::centredLeft);
+        g.drawText ("SHARP", juce::Rectangle<float> ((float) T.getRight() - 114.0f, sy - 20.0f, 90.0f, 40.0f), juce::Justification::centredRight);
+
+        g.setColour (line);
+        g.fillRoundedRectangle (sx, sy - 6.0f, sw, 12.0f, 6.0f);
+        g.setColour (warn.withAlpha (0.35f));
+        g.fillRect (px (-10.0f), sy - 6.0f, px (10.0f) - px (-10.0f), 12.0f);
+        g.setColour (ok.withAlpha (0.8f));
+        g.fillRect (px (-3.0f), sy - 6.0f, px (3.0f) - px (-3.0f), 12.0f);
 
         for (int c = -50; c <= 50; c += 10)
         {
-            const float x = midX + track.getWidth() * 0.5f * (float) c / 50.0f;
-            const float h = c == 0 ? track.getHeight() * 0.5f : 12.0f;
-            g.setColour (c == 0 ? juce::Colour (0xfff2f2f2) : juce::Colour (0xff6a6f76));
-            g.fillRect (x - 1.5f, y - h, 3.0f, 2.0f * h);
+            const float x = px ((float) c);
+            const float h = (c == 0 ? 100.0f : 24.0f) * juce::jmin (1.0f, k);
+            g.setColour (c == 0 ? text : textOff);
+            g.fillRect (x - 1.5f, sy - h * 0.5f, 3.0f, h);
+            g.setColour (c == 0 ? text : textDim);
+            g.setFont (font (type::secondary, c == 0));
+            g.drawText (c > 0 ? "+" + juce::String (c) : juce::String (c),
+                        juce::Rectangle<float> (x - 30.0f, sy + 56.0f * juce::jmin (1.0f, k), 60.0f, 22.0f), juce::Justification::centred);
         }
 
         if (heard)
         {
-            const float x = midX + track.getWidth() * 0.5f * juce::jlimit (-50.0f, 50.0f, tunerCents) / 50.0f;
+            const float x = px (juce::jlimit (-50.0f, 50.0f, tunerCents));
+            const float nh = 120.0f * juce::jmin (1.0f, k);
+            g.setColour (overlay);
+            g.fillRoundedRectangle (x - 10.0f, sy - nh * 0.5f - 2.0f, 20.0f, nh + 4.0f, 6.0f);
             g.setColour (colour);
-            g.fillRoundedRectangle (x - 7.0f, y - track.getHeight() * 0.45f, 14.0f, track.getHeight() * 0.9f, 5.0f);
+            g.fillRoundedRectangle (x - 8.0f, sy - nh * 0.5f, 16.0f, nh, 5.0f);
         }
 
-        g.setColour (heard ? colour : juce::Colour (0xff6a6f76));
-        g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-        const int rounded = juce::roundToInt (tunerCents);
-        g.drawText (! heard ? juce::String ("play a string")
-                            : rounded == 0 ? juce::String ("in tune")
-                            : juce::String (std::abs (rounded)) + (rounded > 0 ? " cents sharp" : " cents flat"),
-                    readout, juce::Justification::centred);
+        // The reading in words, with the direction: "8 cents flat · tune up".
+        {
+            const auto readout = juce::Rectangle<int> (T.getX(), (int) (sy + 112.0f * juce::jmin (1.0f, k)), T.getWidth(), 50);
+            const int rounded = juce::roundToInt (tunerCents);
+            const juce::String main = ! heard ? juce::String ("play a string")
+                                    : inTune || rounded == 0 ? juce::String ("In tune")
+                                    : juce::String (std::abs (rounded)) + (rounded > 0 ? " cents sharp" : " cents flat");
+            const juce::String hint = ! heard || inTune || rounded == 0 ? juce::String()
+                                    : juce::String (juce::CharPointer_UTF8 ("  \xc2\xb7  ")) + (rounded > 0 ? "tune down" : "tune up");
+
+            const auto mainFont = font (type::tunerReadout), hintFont = font (type::label);
+            const bool arrow = heard && ! inTune && rounded != 0;
+            const int wMain = juce::GlyphArrangement::getStringWidthInt (mainFont, main);
+            const int wHint = hint.isEmpty() ? 0 : juce::GlyphArrangement::getStringWidthInt (hintFont, hint);
+            const int total = (arrow ? 28 + 12 : 0) + wMain + wHint;
+            auto r = readout.withSizeKeepingCentre (juce::jmin (total + 4, readout.getWidth()), readout.getHeight());
+
+            if (arrow)
+            {
+                // An arrow pointing the way to turn: up when flat, down when sharp.
+                const auto a = r.removeFromLeft (28).withSizeKeepingCentre (28, 28).toFloat();
+                juce::Path p;
+                if (rounded < 0)
+                {
+                    p.addTriangle (a.getCentreX(), a.getY() + 3.0f, a.getRight() - 3.0f, a.getY() + 17.0f, a.getX() + 3.0f, a.getY() + 17.0f);
+                    p.addRectangle (a.getCentreX() - 4.0f, a.getY() + 17.0f, 8.0f, 8.0f);
+                }
+                else
+                {
+                    p.addTriangle (a.getCentreX(), a.getBottom() - 3.0f, a.getRight() - 3.0f, a.getY() + 11.0f, a.getX() + 3.0f, a.getY() + 11.0f);
+                    p.addRectangle (a.getCentreX() - 4.0f, a.getY() + 3.0f, 8.0f, 8.0f);
+                }
+                g.setColour (colour);
+                g.fillPath (p);
+                r.removeFromLeft (12);
+            }
+
+            g.setColour (heard ? colour : textOff);
+            g.setFont (mainFont);
+            g.drawText (main, r.removeFromLeft (wMain + 2), juce::Justification::centredLeft);
+            if (hint.isNotEmpty())
+            {
+                g.setColour (textDim);
+                g.setFont (hintFont);
+                g.drawText (hint, r, juce::Justification::centredLeft);
+            }
+        }
     }
 
     stage::Touch touch;
