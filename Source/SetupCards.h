@@ -342,3 +342,208 @@ private:
     std::vector<std::unique_ptr<Row>> rows;
     juce::Label hint;
 };
+
+// ---- Guitar tags (README section 56) ------------------------------------------------------------------------------
+// The list of {tag, badge, colour, guitar}. A row's changes are kept when you press Enter or leave the field.
+class GuitarTagsCard : public theme::Card
+{
+public:
+    std::function<void (const stage::GuitarTags&)> onChanged;
+
+    GuitarTagsCard()
+        : theme::Card ("Guitar tags", "A tag at the end of a setlist entry's name, such as \"Still into You [P90]\", shows as a coloured "
+                                      "badge on Stage and in the setlist. With no tags, nothing is drawn.")
+    {
+        setInterceptsMouseClicks (false, true);
+        addButton.setButtonText ("+ Add tag");
+        addButton.onClick = [this]
+        {
+            tags.list.push_back ({ "[TAG]", "TAG", 0xffd1b640, "" });
+            rebuild();
+            changed();
+        };
+        warnToggle.setButtonText ("Warn on Next / Previous when the guitar changes");
+        warnToggle.onClick = [this] { tags.warnOnChange = warnToggle.getToggleState(); changed(); };
+
+        for (auto* h : { &hTag, &hBadge, &hColour, &hGuitar })
+        {
+            h->setColour (juce::Label::textColourId, theme::textDim);
+            h->setFont (theme::font (theme::type::detail, false));
+            addAndMakeVisible (*h);
+        }
+        hTag.setText ("Tag", juce::dontSendNotification);
+        hBadge.setText ("Badge", juce::dontSendNotification);
+        hColour.setText ("Colour", juce::dontSendNotification);
+        hGuitar.setText ("Guitar", juce::dontSendNotification);
+        addAndMakeVisible (addButton);
+        addAndMakeVisible (warnToggle);
+    }
+
+    void setTags (const stage::GuitarTags& t)
+    {
+        tags = t;
+        rebuild();
+    }
+
+    int preferredHeight (int width)
+    {
+        setSize (width, getHeight());
+        return headerHeight() + 22 + (int) rows.size() * 40 + 8 + 36 + 8 + 30 + 16;
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().withTrimmedTop (headerHeight()).reduced (16, 0);
+        auto columns = [] (juce::Rectangle<int> r, juce::Rectangle<int>* out)
+        {
+            out[0] = r.removeFromLeft (70); r.removeFromLeft (8);
+            out[1] = r.removeFromLeft (62); r.removeFromLeft (8);
+            out[2] = r.removeFromLeft (100); r.removeFromLeft (8);
+            out[4] = r.removeFromRight (30); r.removeFromRight (8);
+            out[3] = r;
+        };
+
+        juce::Rectangle<int> h[5];
+        columns (area.removeFromTop (22), h);
+        hTag.setBounds (h[0]); hBadge.setBounds (h[1]); hColour.setBounds (h[2]); hGuitar.setBounds (h[3]);
+
+        for (auto& row : rows)
+        {
+            juce::Rectangle<int> c[5];
+            columns (area.removeFromTop (32), c);
+            area.removeFromTop (8);
+            row->tag.setBounds (c[0]);
+            row->badge.setBounds (c[1]);
+            row->colour.setBounds (c[2].withTrimmedLeft (22));
+            row->swatch = c[2].removeFromLeft (16).withSizeKeepingCentre (16, 16);
+            row->guitar.setBounds (c[3]);
+            row->remove.setBounds (c[4]);
+        }
+
+        addButton.setBounds (area.removeFromTop (36).removeFromLeft (120).withTrimmedTop (4));
+        area.removeFromTop (8);
+        warnToggle.setBounds (area.removeFromTop (30));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        theme::Card::paint (g);
+        for (size_t i = 0; i < rows.size() && i < tags.list.size(); ++i)
+        {
+            const juce::Colour c (tags.list[i].colour);
+            g.setColour (c);
+            g.fillRoundedRectangle (rows[i]->swatch.toFloat(), 3.0f);
+        }
+    }
+
+private:
+    struct Row
+    {
+        juce::TextEditor tag, badge, colour, guitar;
+        juce::TextButton remove { "x" };
+        juce::Rectangle<int> swatch;
+    };
+
+    void changed()
+    {
+        if (onChanged)
+            onChanged (tags);
+        if (auto* p = getParentComponent())
+            p->resized();   // the card's height follows the number of tags
+        repaint();
+    }
+
+    // The badge field is drawn as the badge: the tag's colour, with black or white text.
+    static void styleBadge (Row& r, const stage::GuitarTag& t)
+    {
+        const juce::Colour c (t.colour);
+        r.badge.setColour (juce::TextEditor::backgroundColourId, c);
+        r.badge.setColour (juce::TextEditor::outlineColourId, c);
+        r.badge.applyColourToAllText (c.getPerceivedBrightness() > 0.45f ? juce::Colours::black : juce::Colours::white);
+        r.badge.applyFontToAllText (theme::font (theme::type::secondary));
+    }
+
+    void rebuild()
+    {
+        warnToggle.setToggleState (tags.warnOnChange, juce::dontSendNotification);
+        for (auto& r : rows)   // no callbacks while the old fields are destroyed
+            for (auto* e : { &r->tag, &r->badge, &r->colour, &r->guitar })
+                e->onReturnKey = e->onFocusLost = nullptr;
+        rows.clear();
+
+        for (size_t i = 0; i < tags.list.size(); ++i)
+        {
+            auto row = std::make_unique<Row>();
+            const auto& t = tags.list[i];
+            row->tag.setText (t.tag, false);
+            row->badge.setText (t.badge, false);
+            row->badge.setInputRestrictions (6);
+            row->badge.setJustification (juce::Justification::centred);
+            styleBadge (*row, t);
+            row->colour.setText ("#" + juce::String::toHexString ((int) (t.colour & 0xffffffu)).paddedLeft ('0', 6).toUpperCase(), false);
+            row->guitar.setText (t.guitar, false);
+            row->tag.setInputRestrictions (12);
+            row->colour.setInputRestrictions (7, "#0123456789abcdefABCDEF");
+
+            auto commit = [this, i]
+            {
+                if (i >= rows.size() || i >= tags.list.size())
+                    return;
+                auto& r = *rows[i];
+                auto& t2 = tags.list[i];
+                const auto newTag = r.tag.getText().trim();
+                const auto newBadge = r.badge.getText().trim();
+                if (newTag.isNotEmpty())
+                {
+                    // The badge follows the tag ("[P90]" -> "P90") unless it was set to something else.
+                    const auto oldDefault = t2.tag.trim().removeCharacters ("[]");
+                    const bool tagChanged = newTag != t2.tag;
+                    t2.badge = newBadge.isEmpty() || (tagChanged && newBadge == oldDefault)
+                                   ? newTag.removeCharacters ("[]").substring (0, 6) : newBadge;
+                    t2.tag = newTag;
+                }
+                juce::uint32 c = 0;
+                if (stage::GuitarTags::parseColour (r.colour.getText(), c))
+                    t2.colour = c;
+                t2.guitar = r.guitar.getText();
+                r.tag.setText (t2.tag, false);
+                r.badge.setText (t2.badge, false);
+                styleBadge (r, t2);
+                r.colour.setText ("#" + juce::String::toHexString ((int) (t2.colour & 0xffffffu)).paddedLeft ('0', 6).toUpperCase(), false);
+                changed();
+            };
+
+            for (auto* e : { &row->tag, &row->badge, &row->colour, &row->guitar })
+            {
+                e->onReturnKey = commit;
+                e->onFocusLost = commit;
+                addAndMakeVisible (*e);
+            }
+
+            row->remove.setColour (juce::TextButton::textColourOffId, theme::danger);
+            row->remove.setTooltip ("Remove this tag (setlist names are not changed)");
+            row->remove.onClick = [this, i]
+            {
+                if (i < tags.list.size())
+                {
+                    tags.list.erase (tags.list.begin() + (long) i);
+                    juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<GuitarTagsCard> (this)]
+                    {
+                        if (sp != nullptr) { sp->rebuild(); sp->changed(); }
+                    });
+                }
+            };
+            addAndMakeVisible (row->remove);
+            rows.push_back (std::move (row));
+        }
+
+        resized();
+        repaint();
+    }
+
+    stage::GuitarTags tags;
+    std::vector<std::unique_ptr<Row>> rows;
+    juce::Label hTag, hBadge, hColour, hGuitar;
+    juce::TextButton addButton;
+    juce::ToggleButton warnToggle;
+};

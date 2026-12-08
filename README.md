@@ -617,3 +617,16 @@ The Setup tab is laid out in three columns of cards: Audio device, Master output
 **Stored in** `settings.json` as `"footswitch": {"rows", "columns", "largerRow", "labels"}`. `"slots"` (the number of buttons) is still written, so an older build reads the right count; if `"footswitch"` is missing (a settings file from before), the old count is used in the shape the Stage tab always drew it.
 
 **To test on the rig:** on Setup, choose 2 rows x 4 columns and press "1-4 top, A-D bottom": the Stage tab shows 1-4 above and A-D below, the bottom row larger. Press each MIDI Captain switch: the right Stage button acts (they were learned before and should still be). Learn one again from its Setup cell to check learning there. Failure looks like a switch that no longer works after this update (please send `midi-map.json`).
+
+## 56. Guitar tags: badges, and a warning when the guitar changes
+
+The `[HB]` / `[P90]` at the end of a song's name now has its own list on the **Setup** tab, **Guitar tags**, instead of being fixed in the code:
+
+- Each tag has the **tag** as typed at the end of the setlist entry's name (`[HB]`), the **badge** text (`HB`), a **colour** (`#8A6FD1`), and the **guitar** it means (for you; not drawn on Stage). Change a field and press Enter (or click elsewhere) to keep it; **+ Add tag** adds one; **x** removes one (the setlist names are not changed).
+- The list starts with your two: `[HB]` purple, Les Paul (humbuckers), and `[P90]` teal, Tele (P-90s). **With no tags at all, nothing is drawn and nothing is warned about.** Tags are matched only at the end of the name, ignoring case and spaces.
+- **Badges** replace the tag text: on the Stage tab in the song box (top left) and on the Previous and Next tiles, and in the Setlist tab's list. The stored names are unchanged.
+- **Guitar change warning**: when the previous or next song has a different tag from the current one, its tile gets an amber border and "Guitar change: HB". There is no warning when either song has no tag. The switch **Warn on Next / Previous when the guitar changes** turns it off.
+
+**Stored in** `settings.json` as `"guitarTags": {"warnOnChange", "tags": [{"tag", "badge", "colour", "guitar"}]}`. A settings file without it gets the two defaults above.
+
+**To test on the rig:** step through the setlist: each song's badge matches its guitar, the side tiles warn exactly where the guitar changes. On Setup, change P90's colour: Stage and the Setlist follow. Failure looks like a tag still shown as text in a name, or a warning between two songs on the same guitar.

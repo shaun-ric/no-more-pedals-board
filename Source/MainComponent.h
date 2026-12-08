@@ -177,6 +177,9 @@ private:
     theme::Card monitorCard { "MIDI monitor", "Press a switch to see what it sends." };
     FootswitchLayoutCard footswitchCard { midiRouter };
     RigSwitchesCard rigSwitchesCard { midiRouter };
+    GuitarTagsCard guitarTagsCard;
+    // Guitar tags (README section 56): badges on Stage and the Setlist, and the guitar-change warning. settings.json.
+    stage::GuitarTags guitarTags = stage::GuitarTags::defaults();
     juce::Viewport selectorViewport;
     // Global switching times (Setup tab), saved in settings.json.
     juce::Label captureFadeLabel, connectionFadeLabel;

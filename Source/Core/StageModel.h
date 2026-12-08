@@ -219,4 +219,120 @@ namespace stage
             return f;
         }
     };
+
+    // ---- Guitar tags (README section 56) ----------------------------------------------------------------------
+    // A tag at the end of a setlist entry's name, such as "Still into You [P90]", names the guitar the song is
+    // played on. The tags, their badge text, colour and guitar come from settings.json ("guitarTags"), not from
+    // code; with no tags nothing is drawn and nothing is warned about.
+    struct GuitarTag
+    {
+        juce::String tag;          // as typed at the end of the name: "[HB]"
+        juce::String badge;        // drawn in the badge: "HB"
+        juce::uint32 colour = 0xff8a6fd1;
+        juce::String guitar;       // what it means: "Les Paul (humbuckers)"
+    };
+
+    struct GuitarTags
+    {
+        std::vector<GuitarTag> list;
+        bool warnOnChange = true;   // "Guitar change: ..." on Previous / Next
+
+        // The owner's two guitars, as in the mockup. Used only when settings.json has no "guitarTags" yet.
+        static GuitarTags defaults()
+        {
+            GuitarTags t;
+            t.list.push_back ({ "[HB]", "HB", 0xff8a6fd1, "Les Paul (humbuckers)" });
+            t.list.push_back ({ "[P90]", "P90", 0xff2fb5b0, "Tele (P-90s)" });
+            return t;
+        }
+
+        // The tag a name ends with (case and spaces around it ignored), or null. The longest match wins, so "[HB2]"
+        // is not taken for "[HB]" when both exist.
+        const GuitarTag* match (const juce::String& name) const
+        {
+            const auto n = name.trimEnd();
+            const GuitarTag* best = nullptr;
+            for (const auto& t : list)
+            {
+                const auto tag = t.tag.trim();
+                if (tag.isNotEmpty() && n.endsWithIgnoreCase (tag) && (best == nullptr || tag.length() > best->tag.trim().length()))
+                    best = &t;
+            }
+            return best;
+        }
+
+        // The name without its tag, for drawing next to the badge. A name with no known tag is unchanged.
+        juce::String withoutTag (const juce::String& name) const
+        {
+            if (const auto* t = match (name))
+                return name.trimEnd().dropLastCharacters (t->tag.trim().length()).trimEnd();
+            return name;
+        }
+
+        // The warning on a Previous / Next tile: the other song's badge when both songs have a tag and they differ.
+        juce::String changeWarning (const juce::String& currentName, const juce::String& otherName) const
+        {
+            if (! warnOnChange)
+                return {};
+            const auto* a = match (currentName);
+            const auto* b = match (otherName);
+            if (a == nullptr || b == nullptr || a->tag.trim().equalsIgnoreCase (b->tag.trim()))
+                return {};
+            return "Guitar change: " + (b->badge.isNotEmpty() ? b->badge : b->tag.trim());
+        }
+
+        juce::var toVar() const
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("warnOnChange", warnOnChange);
+            juce::Array<juce::var> items;
+            for (const auto& t : list)
+            {
+                auto* e = new juce::DynamicObject();
+                e->setProperty ("tag", t.tag);
+                e->setProperty ("badge", t.badge);
+                e->setProperty ("colour", "#" + juce::String::toHexString ((int) (t.colour & 0xffffffu)).paddedLeft ('0', 6).toUpperCase());
+                e->setProperty ("guitar", t.guitar);
+                items.add (juce::var (e));
+            }
+            o->setProperty ("tags", items);
+            return juce::var (o);
+        }
+
+        // "#RRGGBB" (or "RRGGBB") to a colour; false if it is not one.
+        static bool parseColour (const juce::String& text, juce::uint32& out)
+        {
+            auto t = text.trim();
+            if (t.startsWithChar ('#'))
+                t = t.substring (1);
+            if (t.length() != 6 || ! t.containsOnly ("0123456789abcdefABCDEF"))
+                return false;
+            out = 0xff000000u | (juce::uint32) t.getHexValue32();
+            return true;
+        }
+
+        static GuitarTags fromSettings (const juce::var& settings)
+        {
+            const auto g = settings.getProperty ("guitarTags", juce::var());
+            if (! g.isObject())
+                return defaults();
+
+            GuitarTags t;
+            t.warnOnChange = (bool) g.getProperty ("warnOnChange", juce::var (true));
+            if (const auto* items = g.getProperty ("tags", juce::var()).getArray())
+                for (const auto& e : *items)
+                {
+                    GuitarTag tag;
+                    tag.tag = e.getProperty ("tag", juce::var()).toString().trim();
+                    tag.badge = e.getProperty ("badge", juce::var()).toString().trim();
+                    tag.guitar = e.getProperty ("guitar", juce::var()).toString();
+                    juce::uint32 c = 0;
+                    if (parseColour (e.getProperty ("colour", juce::var()).toString(), c))
+                        tag.colour = c;
+                    if (tag.tag.isNotEmpty())
+                        t.list.push_back (tag);
+                }
+            return t;
+        }
+    };
 }

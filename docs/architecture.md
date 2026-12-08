@@ -25,7 +25,7 @@
 - `presets/<nodeType>/<id>.preset.json`: node preset `{version,id,name,nodeType,slot,values{},file?}`; `file` is `lib:NAM/...` or `lib:IR/...`.
 - `setlists/<id>.setlist.json`: `{version,name,entries[{scene,preset,name,slots[8]}]}`; slot i = preset id for button i+1.
 - `midi-map.json`: global bindings.
-- `settings.json` (owner settings, outside scenes, in the library root): switching times, `presetMute`, current setlist and entry, `slots`, `masterDb` (master output volume per interface output, dB, -60 = off), `outputStripsMinimised`, `footswitch` `{rows, columns, largerRow: bottom|top|none, labels[]}` (button n is always the global binding `slot:n`; `slots` is still written as rows x columns for older builds and read when `footswitch` is missing).
+- `settings.json` (owner settings, outside scenes, in the library root): switching times, `presetMute`, current setlist and entry, `slots`, `masterDb` (master output volume per interface output, dB, -60 = off), `outputStripsMinimised`, `footswitch` `{rows, columns, largerRow: bottom|top|none, labels[]}` (button n is always the global binding `slot:n`; `slots` is still written as rows x columns for older builds and read when `footswitch` is missing), `guitarTags` `{warnOnChange, tags[{tag, badge, colour "#RRGGBB", guitar}]}` (missing = the owner's `[HB]`/`[P90]` defaults; an empty list is valid).
 
 ## Behaviours that bite
 - A scene preset only lists nodes it uses; unlisted nodes return to defaults and switch off. Defaults therefore matter (e.g. `passthrough` is true by default).

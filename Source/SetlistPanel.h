@@ -12,6 +12,8 @@
 #include "SceneManager.h"
 #include "SetlistManager.h"
 #include "SlotsPanel.h"
+#include "Core/StageModel.h"
+#include "StageView.h"
 
 // The Setlist tab: choose or create a setlist, build it from scene and scene preset pairs, put them in
 // order, and bind switches to next and previous. A setlist is just a saved list of pairs. Its entries are
@@ -22,6 +24,9 @@ class SetlistPanel : public juce::Component,
 public:
     std::function<void()> onSetlistChanged;   // the current setlist was switched, or its entries edited
     int slotCount() const noexcept { return slots.count(); }
+    // The guitar tags from the Setup tab (README section 56): drawn as badges in the list.
+    void setGuitarTags (const stage::GuitarTags& t) { tags = t; list.repaint(); }
+
     // The footswitch layout from the Setup tab (README section 55): how many buttons, and their labels.
     void setFootswitches (int n, const juce::StringArray& labels)
     {
@@ -327,14 +332,26 @@ private:
         else if (playing)
             g.fillAll (juce::Colour (0xff2b4a33));
 
-        g.setColour (juce::Colours::white);
-        g.setFont (16.0f);
         const auto& entry = entries[(size_t) row];
         const juce::String where = describe (entry);
-        const juce::String text = juce::String (row + 1) + ".  "
-                                  + (entry.name.isNotEmpty() ? entry.name + "      (" + where + ")" : where)
-                                  + (playing ? "     (playing)" : "");
-        g.drawText (text, 10, 0, width - 20, height, juce::Justification::centredLeft);
+
+        // The number, the guitar badge (if the name ends with a known tag), then the name without the tag.
+        auto r = juce::Rectangle<int> (10, 0, width - 20, height);
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (theme::type::secondary, false));
+        g.drawText (juce::String (row + 1) + ".", r.removeFromLeft (32), juce::Justification::centredLeft);
+
+        if (const auto* t = tags.match (entry.name))
+        {
+            StageView::Badge b { t->badge.isNotEmpty() ? t->badge : t->tag.trim(), t->colour };
+            StageView::drawBadge (g, b, r.removeFromLeft (48).withSizeKeepingCentre (48, juce::jmin (24, height - 6)), 14.0f);
+            r.removeFromLeft (8);
+        }
+
+        g.setColour (theme::text);
+        g.setFont (theme::font (theme::type::secondary, entry.name.isNotEmpty()));
+        const juce::String text = entry.name.isNotEmpty() ? tags.withoutTag (entry.name) + "      (" + where + ")" : where;
+        g.drawText (text + (playing ? "     (playing)" : ""), r, juce::Justification::centredLeft, true);
     }
 
     void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override { setlists.go (row); }
@@ -502,6 +519,7 @@ private:
     SlotsPanel slots { library };
     juce::Viewport slotsViewport;
 
+    stage::GuitarTags tags;
     juce::StringArray setlistIds, sceneIds, presetIds;
     Setlist existing;   // scratch for id checks
     int lastRevision = -1;

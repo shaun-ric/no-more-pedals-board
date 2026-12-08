@@ -42,7 +42,7 @@ Proposals and plans are kept in `docs/proposals/`.
 - Scenes should be consolidated where songs share a signal chain, but contain only the nodes they need (no VSTi or SY-200 nodes where unused).
 - Footswitch preference: the bottom row of buttons is assigned first (MIDI Captain 2x4 = slots 5-8). Setlist entries carry their own slot assignments; the owner does not want to remember pages per song.
 - Output level and the model/IR file are part of presets; pedal/amp nodes pass audio through when off by default.
-- Setlist entry names are the songs; `[HB]` / `[P90]` tags mark which guitar (Les Paul humbucker / Tele P-90) and may be edited by the owner.
+- Setlist entry names are the songs; `[HB]` / `[P90]` tags mark which guitar (Les Paul humbucker / Tele P-90) and may be edited by the owner. Tags, badges and colours come from settings (Setup > Guitar tags), never from code; the app must work with none. The same goes for the footswitch grid and labels (Setup > Footswitch layout; the owner sets 1-4 top, A-D bottom).
 - The owner wants an agentic workflow from here on: take a request, do the work, verify what can be verified, deliver files, and report concisely.
 
 ## Definition of done for a change

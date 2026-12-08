@@ -19,6 +19,7 @@ Instrument MIDI channel setting, linear-in-dB master faders that follow the poin
 - README 53: Stage touches act only on down-and-up on the same target, pressed look.
 - README 54: Theme.h and a RigBench LookAndFeel; Stage redrawn to the mockups (bottom row 60%, part names shortened, output strips with a dB scale).
 - README 55: footswitch layout (rows, columns, larger row, labels, per-button MIDI learn) on Setup; Setup tab in cards.
+- README 56: guitar tags from settings (badges on Stage and Setlist, guitar-change warning).
 
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.

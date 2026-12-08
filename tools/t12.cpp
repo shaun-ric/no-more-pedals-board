@@ -112,5 +112,48 @@ int main()
                      (int) badOk, big.rows, big.cols, one.labels.joinIntoString (",").toRawUTF8());
     }
 
+    // Guitar tags (README section 56): the defaults, matching at the end of a name only, the longest tag winning, the
+    // change warning, no tags at all, and settings.json.
+    {
+        const auto t = stage::GuitarTags::defaults();
+        const auto* hb = t.match ("Umbrella [HB]");
+        const auto* p90 = t.match ("Still into You  [p90] ");
+        const bool m = hb != nullptr && hb->badge == "HB" && p90 != nullptr && p90->badge == "P90"
+                    && t.match ("[HB] Umbrella") == nullptr && t.match ("Umbrella") == nullptr;
+        const bool strip = t.withoutTag ("Still into You [P90]") == "Still into You" && t.withoutTag ("Plain [X]") == "Plain [X]";
+        const auto w1 = t.changeWarning ("Still into You [P90]", "Umbrella [HB]");
+        const auto w2 = t.changeWarning ("Umbrella [HB]", "The Anthem [HB]");
+        const auto w3 = t.changeWarning ("Umbrella [HB]", "Untagged song");
+
+        stage::GuitarTags longest = t;
+        longest.list.push_back ({ "[HB2]", "HB2", 0xff000000, "" });
+        const bool longOk = longest.match ("Song [HB2]") != nullptr && longest.match ("Song [HB2]")->badge == "HB2";
+
+        stage::GuitarTags none;
+        none.list.clear();
+        const bool noneOk = none.match ("Umbrella [HB]") == nullptr && none.withoutTag ("Umbrella [HB]") == "Umbrella [HB]"
+                         && none.changeWarning ("A [HB]", "B [P90]").isEmpty();
+
+        stage::GuitarTags off = t;
+        off.warnOnChange = false;
+
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("guitarTags", none.toVar());
+        const auto emptyBack = stage::GuitarTags::fromSettings (juce::JSON::parse (juce::JSON::toString (juce::var (o))));
+        auto* o2 = new juce::DynamicObject();
+        o2->setProperty ("guitarTags", t.toVar());
+        const auto back = stage::GuitarTags::fromSettings (juce::JSON::parse (juce::JSON::toString (juce::var (o2))));
+        const bool trip = back.list.size() == 2 && back.list[1].tag == "[P90]" && back.list[1].colour == 0xff2fb5b0u
+                       && back.list[0].guitar == "Les Paul (humbuckers)" && back.warnOnChange;
+        const bool missing = stage::GuitarTags::fromSettings (juce::var()).list.size() == 2;
+        juce::uint32 c = 0;
+        const bool colours = stage::GuitarTags::parseColour ("#8A6FD1", c) && c == 0xff8a6fd1u && ! stage::GuitarTags::parseColour ("red", c);
+
+        std::printf ("tags: match %d strip %d warn '%s' same '%s' untagged '%s' off '%s' longest %d none %d saved-empty %d round-trip %d missing %d colours %d\n",
+                     (int) m, (int) strip, w1.toRawUTF8(), w2.toRawUTF8(), w3.toRawUTF8(),
+                     off.changeWarning ("A [HB]", "B [P90]").toRawUTF8(), (int) longOk, (int) noneOk,
+                     (int) emptyBack.list.empty(), (int) trip, (int) missing, (int) colours);
+    }
+
     return 0;
 }

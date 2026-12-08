@@ -20,15 +20,40 @@
 class StageView : public juce::Component
 {
 public:
+    // A guitar badge (README section 56): its text and colour; empty text = no badge.
+    struct Badge
+    {
+        juce::String text;
+        juce::uint32 colour = 0;
+        bool operator== (const Badge& o) const { return text == o.text && colour == o.colour; }
+    };
+
     struct Song
     {
         juce::String previous, current, next, detail;   // detail: the scene and position, such as "Scene: Clean   ·   Song 3 of 12"
+        Badge previousBadge, currentBadge, nextBadge;
+        juce::String previousWarning, nextWarning;      // "Guitar change: HB", or empty
         bool inSetlist = false;
         bool operator== (const Song& o) const
         {
-            return previous == o.previous && current == o.current && next == o.next && detail == o.detail && inSetlist == o.inSetlist;
+            return previous == o.previous && current == o.current && next == o.next && detail == o.detail && inSetlist == o.inSetlist
+                && previousBadge == o.previousBadge && currentBadge == o.currentBadge && nextBadge == o.nextBadge
+                && previousWarning == o.previousWarning && nextWarning == o.nextWarning;
         }
     };
+
+    // Draws a badge: the tag's colour, black or white text (whichever reads), radius 6.
+    static void drawBadge (juce::Graphics& g, const Badge& b, juce::Rectangle<int> r, float fontHeight)
+    {
+        if (b.text.isEmpty())
+            return;
+        const juce::Colour c (b.colour);
+        g.setColour (c);
+        g.fillRoundedRectangle (r.toFloat(), theme::radius::control);
+        g.setColour (c.getPerceivedBrightness() > 0.45f ? juce::Colours::black : juce::Colours::white);
+        g.setFont (theme::font (fontHeight));
+        g.drawFittedText (b.text, r.reduced (4, 0), juce::Justification::centred, 1, 0.8f);
+    }
 
     struct Button
     {
@@ -108,8 +133,8 @@ public:
         g.fillAll (bg);
 
         // ---- The song header -------------------------------------------------------------------
-        paintSide (g, prevRect, song.previous, "Previous", false, song.inSetlist && song.previous.isNotEmpty());
-        paintSide (g, nextRect, song.next, "Next", true, song.inSetlist && song.next.isNotEmpty());
+        paintSide (g, prevRect, song.previous, "Previous", false, song.inSetlist && song.previous.isNotEmpty(), song.previousBadge, song.previousWarning);
+        paintSide (g, nextRect, song.next, "Next", true, song.inSetlist && song.next.isNotEmpty(), song.nextBadge, song.nextWarning);
         drawPressed (g, prevRect, tPrev, radius::tile);
         drawPressed (g, nextRect, tNext, radius::tile);
 
@@ -279,11 +304,32 @@ private:
     }
 
     // Previous / Next: a chevron and the word, the song name (24 px, two lines).
-    void paintSide (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& name, const char* caption, bool isNext, bool enabled)
+    // With a guitar badge on the right of the caption, and "Guitar change: HB" with an amber border when the guitar
+    // differs from the current song's.
+    void paintSide (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& name, const char* caption, bool isNext, bool enabled,
+                    const Badge& badge, const juce::String& warning)
     {
         using namespace theme;
         g.setColour (enabled ? raised : surface);
         g.fillRoundedRectangle (r.toFloat(), radius::tile);
+
+        const bool warnHere = enabled && warning.isNotEmpty();
+        if (warnHere)
+        {
+            g.setColour (warn);
+            g.drawRoundedRectangle (r.toFloat().reduced (1.5f), radius::tile - 1.5f, 3.0f);
+            auto w = juce::Rectangle<int> (r.getX() + 14, r.getBottom() - 40, r.getWidth() - 28, 28);
+            g.setFont (font (type::secondary));
+            const int tw = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), warning);
+            auto line = w.withSizeKeepingCentre (juce::jmin (w.getWidth(), tw + 28), 28);
+            icon::draw (g, icon::Kind::warning, line.removeFromLeft (20).toFloat(), warn, raised);
+            line.removeFromLeft (8);
+            g.setColour (warn);
+            g.drawText (warning, line, juce::Justification::centredLeft, true);
+        }
+
+        if (enabled)
+            drawBadge (g, badge, juce::Rectangle<int> (r.getRight() - 14 - 56, r.getY() + 12, 56, 28), type::secondary);
 
         const auto dim = enabled ? textDim : textOff;
         auto cap = juce::Rectangle<int> (r.getX() + 14, r.getY() + 12, r.getWidth() - 28, 28);
@@ -306,7 +352,7 @@ private:
         {
             g.setColour (enabled ? text : textOff);
             g.setFont (font (type::label));
-            g.drawFittedText (name, juce::Rectangle<int> (r.getX() + 14, r.getY() + 44, r.getWidth() - 28, 74),
+            g.drawFittedText (name, juce::Rectangle<int> (r.getX() + 14, r.getY() + 44, r.getWidth() - 28, warnHere ? 74 : 86),
                               juce::Justification::centred, 2, 1.0f);
         }
     }
@@ -324,6 +370,8 @@ private:
         g.drawFittedText (song.current.isNotEmpty() ? song.current : juce::String ("(no song)"),
                           juce::Rectangle<int> (r.getX() + 16, r.getY() + 50, r.getWidth() - 32, r.getHeight() - 50 - 38),
                           juce::Justification::centred, 2, 1.0f);
+
+        drawBadge (g, song.currentBadge, juce::Rectangle<int> (r.getX() + 12, r.getY() + 12, 72, 36), type::value);
 
         // The health pill, top right: always a word as well as a colour.
         if (healthText.isNotEmpty())

@@ -407,6 +407,14 @@ MainComponent::MainComponent()
     footswitchCard.onChanged = [this] (const stage::FootswitchLayout& f) { applyFootswitchLayout (f); };
     addChildComponent (footswitchCard);
     addChildComponent (rigSwitchesCard);
+    guitarTagsCard.onChanged = [this] (const stage::GuitarTags& t)
+    {
+        guitarTags = t;
+        setlistPanel.setGuitarTags (guitarTags);
+        saveSettings();
+        updateStage();
+    };
+    addChildComponent (guitarTagsCard);
     for (auto* card : { &audioCard, &volumeCard, &timesCard, &monitorCard })
     {
         addChildComponent (*card);
@@ -590,7 +598,8 @@ void MainComponent::updateTabVisibility()
     selectorViewport.setVisible (setup);
     midiBox.setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &audioCard, (juce::Component*) &volumeCard, (juce::Component*) &timesCard,
-                                (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard })
+                                (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard,
+                                (juce::Component*) &guitarTagsCard })
         c->setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
@@ -929,7 +938,9 @@ void MainComponent::resized()
             col2.removeFromTop (cardGap);
             rigSwitchesCard.setBounds (col2.withHeight (juce::jmin (col2.getHeight(), rigSwitchesCard.preferredHeight (col2.getWidth()))));
 
-            // Column 3: the MIDI monitor.
+            // Column 3: guitar tags, then the MIDI monitor.
+            guitarTagsCard.setBounds (col3.removeFromTop (guitarTagsCard.preferredHeight (col3.getWidth())));
+            col3.removeFromTop (cardGap);
             monitorCard.setBounds (col3);
             midiBox.setBounds (monitorCard.content());
             break;
@@ -1486,9 +1497,29 @@ void MainComponent::updateStage()
     {
         const auto& entries = setlists.setlist().entries;
         song.inSetlist = true;
-        song.current = entryName (entries[(size_t) playing]);
-        song.previous = playing > 0 ? entryName (entries[(size_t) playing - 1]) : juce::String();
-        song.next = playing + 1 < (int) entries.size() ? entryName (entries[(size_t) playing + 1]) : juce::String();
+        const juce::String current = entryName (entries[(size_t) playing]);
+        const juce::String previous = playing > 0 ? entryName (entries[(size_t) playing - 1]) : juce::String();
+        const juce::String next = playing + 1 < (int) entries.size() ? entryName (entries[(size_t) playing + 1]) : juce::String();
+
+        // A guitar tag at the end of a name is drawn as a badge, not text (README section 56).
+        auto badge = [this] (const juce::String& name)
+        {
+            StageView::Badge b;
+            if (const auto* t = guitarTags.match (name))
+            {
+                b.text = t->badge.isNotEmpty() ? t->badge : t->tag.trim();
+                b.colour = t->colour;
+            }
+            return b;
+        };
+        song.current = guitarTags.withoutTag (current);
+        song.previous = guitarTags.withoutTag (previous);
+        song.next = guitarTags.withoutTag (next);
+        song.currentBadge = badge (current);
+        song.previousBadge = badge (previous);
+        song.nextBadge = badge (next);
+        song.previousWarning = guitarTags.changeWarning (current, previous);
+        song.nextWarning = guitarTags.changeWarning (current, next);
         song.detail = "Scene: " + sceneName + juce::String (juce::CharPointer_UTF8 ("   \xc2\xb7   Song "))
                       + juce::String (playing + 1) + " of " + juce::String ((int) entries.size());
 
@@ -1565,6 +1596,7 @@ void MainComponent::loadSettings()
         setlists.load (v.getProperty ("setlist", juce::var()).toString());
         reportSetlistProblems();
         footswitch = stage::FootswitchLayout::fromSettings (v);   // or the old "slots" count (README section 55)
+        guitarTags = stage::GuitarTags::fromSettings (v);         // the owner's two by default (README section 56)
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
         savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
@@ -1573,6 +1605,8 @@ void MainComponent::loadSettings()
 
     slotCount = footswitch.count();
     footswitchCard.setLayout (footswitch);
+    guitarTagsCard.setTags (guitarTags);
+    setlistPanel.setGuitarTags (guitarTags);
     setlistPanel.setFootswitches (slotCount, footswitch.labels);
 }
 
@@ -1686,6 +1720,7 @@ void MainComponent::saveSettings()
     o->setProperty ("setlist", setlists.hasSetlist() ? setlists.setlist().id : juce::String());
     o->setProperty ("slots", slotCount);                  // the number of buttons, for older versions
     o->setProperty ("footswitch", footswitch.toVar());    // rows, columns, larger row, labels (README section 55)
+    o->setProperty ("guitarTags", guitarTags.toVar());    // tag, badge, colour, guitar; warn on change (README section 56)
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
     o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
