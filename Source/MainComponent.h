@@ -26,6 +26,7 @@
 #include "StageView.h"
 #include "OutputStrips.h"
 #include "SetupCards.h"
+#include "Core/AutoStart.h"
 
 class MainComponent : public juce::Component,
                       private juce::Timer,
@@ -171,7 +172,11 @@ private:
     enum Tab { tabPlay = 0, tabStage, tabEdit, tabSetlist, tabSetup, tabDiagnostics };
     std::vector<int> shownTabs;        // the Tab of each button in the tab bar, in order
     bool showPlayTab = false;          // settings.json "showPlayTab"; off by default (README section 60)
-    theme::Card displayCard { "Display" };
+    theme::Card displayCard { "Display and start-up" };
+    // Windows: start at login and restart after a crash (README section 61). settings.json "autoStart", off by default.
+    bool autoStart = false;
+    juce::ToggleButton autoStartToggle { "Start RigBench when Windows starts, and restart it after a crash" };
+    void applyAutoStart (bool fromSwitch);
     juce::ToggleButton showPlayToggle { "Show the Play tab   (hidden when off; nothing is deleted)" };
     StageView stageView;
 

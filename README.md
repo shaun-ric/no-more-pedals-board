@@ -673,3 +673,18 @@ You do not use the Play tab, so it is no longer in the tab bar: the tabs are **S
 **What changes for you:** the Play tab is not there by default. The app still opens on the Stage tab (or Edit when there is no setlist).
 
 **To test on the rig:** the tab bar starts with Stage. Switch "Show the Play tab" on: Play appears, works as before, and is still there after a restart. Switch it off while on another tab: you stay where you are.
+
+## 61. Start with Windows, and restart after a crash (opt-in)
+
+Your answer: yes, if possible. **Setup > Display and start-up > Start RigBench when Windows starts, and restart it after a crash.** It is **off** until you switch it on. Kept in `settings.json` (`"autoStart"`).
+
+When it is on:
+- **At login**, Windows starts RigBench. This is a value named `RigBench` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` holding the path of the `RigBench.exe` you are running; it is rewritten at every start, so a rebuilt exe is still the one started. Turning the switch off removes it. (You can also see it in Task Manager > Startup apps.)
+- **After a crash or a hang**, Windows' own Application Restart starts RigBench again. Windows does this only if RigBench had been running for at least 60 seconds, so a crash at startup cannot loop. The event log then says "Started again by Windows after a crash or hang", and as before (sections 44 and 46) the crash is reported and the rig comes back on the song and part you were playing.
+- Not after a Windows update or reboot: the login start covers those.
+
+There is no second program and no watchdog: both are Windows features. On other systems the switch is greyed out.
+
+**Honest status:** the Windows part could not be compiled here (the checks run on Linux). It was syntax-checked only against a stand-in for the JUCE and Windows declarations, with a Windows compiler target; the real check is the Windows build. Whether Windows shows a "RigBench stopped working" box before restarting depends on Windows' error reporting settings; it should restart either way.
+
+**To test on the rig:** switch it on. Sign out of Windows and in again: RigBench starts (on the Stage tab at your last song). Ending RigBench in Task Manager is **not** a crash, so Windows will not restart it then; the restart can only be seen after a real crash or hang that happens more than a minute after start (note in the event log whether "Started again by Windows" appears if one ever happens). Switch it off and sign out and in: RigBench does not start. Failure looks like RigBench not starting at login with the switch on, or an entry in Startup apps after the switch is off.

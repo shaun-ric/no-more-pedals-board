@@ -24,6 +24,7 @@ Instrument MIDI channel setting, linear-in-dB master faders that follow the poin
 - README 58: tuner display redrawn to the mockup (no behaviour change; "In tune" within 3 cents).
 - README 59: no automatic MIDI CC addresses; learned scene bindings marked "learned": true; older unmarked entries kept (owner to decide).
 - README 60: Play tab hidden behind Setup > Display > Show the Play tab (off by default).
+- README 61: opt-in start at login (HKCU Run) and restart after a crash (RegisterApplicationRestart); Windows branch NOT compiled here.
 
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.

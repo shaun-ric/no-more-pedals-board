@@ -30,6 +30,9 @@ MainComponent::MainComponent()
     events.add ("RigBench " + juce::JUCEApplication::getInstance()->getApplicationVersion() + " started");
     EventLog::installCrashHandler (&events);   // README section 44
 
+    if (autostart::wasRestartedByWindows())
+        events.add ("Started again by Windows after a crash or hang (README section 61)");
+
     if (previousSessionCrashed)
     {
         events.add ("Previous session ended without closing (crash, hang or power loss)");
@@ -319,6 +322,19 @@ MainComponent::MainComponent()
         saveSettings();
     };
     addChildComponent (showPlayToggle);
+
+    autoStartToggle.onClick = [this]
+    {
+        autoStart = autoStartToggle.getToggleState();
+        applyAutoStart (true);
+        saveSettings();
+    };
+    if (! autostart::supported())
+    {
+        autoStartToggle.setButtonText ("Start with Windows and restart after a crash (Windows only)");
+        autoStartToggle.setEnabled (false);
+    }
+    addChildComponent (autoStartToggle);
     addChildComponent (displayCard);
     displayCard.toBack();
 
@@ -575,6 +591,20 @@ MainComponent::~MainComponent()
     EventLog::installCrashHandler (nullptr);
 }
 
+// Start at login and restart after a crash (README section 61). `fromSwitch`: the player just turned it on or off
+// (logged); otherwise it is the start-up refresh of an "on" setting (logged only if it fails).
+void MainComponent::applyAutoStart (bool fromSwitch)
+{
+    const bool ok = autostart::apply (autoStart);
+    if (fromSwitch)
+        events.add (juce::String (autoStart ? "Start with Windows and restart after a crash: on" : "Start with Windows and restart after a crash: off")
+                    + (ok ? "" : " (could not be set)"));
+    else if (! ok)
+        events.add ("Start with Windows / restart after a crash could not be set");
+    rig.setProblem ("autostart", ok || ! autostart::supported() ? juce::String()
+                                                                : juce::String ("Start with Windows / restart after a crash could not be set (see the event log)"));
+}
+
 void MainComponent::showTab (int tab, bool notify)
 {
     for (size_t i = 0; i < shownTabs.size(); ++i)
@@ -643,7 +673,8 @@ void MainComponent::updateTabVisibility()
     midiBox.setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &audioCard, (juce::Component*) &volumeCard, (juce::Component*) &timesCard,
                                 (juce::Component*) &monitorCard, (juce::Component*) &footswitchCard, (juce::Component*) &rigSwitchesCard,
-                                (juce::Component*) &guitarTagsCard, (juce::Component*) &displayCard, (juce::Component*) &showPlayToggle })
+                                (juce::Component*) &guitarTagsCard, (juce::Component*) &displayCard, (juce::Component*) &showPlayToggle,
+                                (juce::Component*) &autoStartToggle })
         c->setVisible (setup);
     for (juce::Component* c : { (juce::Component*) &captureFadeLabel, (juce::Component*) &connectionFadeLabel,
                                 (juce::Component*) &captureFadeSlider, (juce::Component*) &connectionFadeSlider,
@@ -987,10 +1018,12 @@ void MainComponent::resized()
             col3.removeFromTop (cardGap);
             {
                 displayCard.setSize (col3.getWidth(), 10);
-                displayCard.setBounds (col3.removeFromTop (displayCard.headerHeight() + 30 + 16));
+                displayCard.setBounds (col3.removeFromTop (displayCard.headerHeight() + 30 + 8 + 40 + 16));
                 col3.removeFromTop (cardGap);
                 auto c = displayCard.content();
                 showPlayToggle.setBounds (c.removeFromTop (30));
+                c.removeFromTop (8);
+                autoStartToggle.setBounds (c.removeFromTop (40));
             }
             monitorCard.setBounds (col3);
             midiBox.setBounds (monitorCard.content());
@@ -1718,6 +1751,7 @@ void MainComponent::loadSettings()
         footswitch = stage::FootswitchLayout::fromSettings (v);   // or the old "slots" count (README section 55)
         guitarTags = stage::GuitarTags::fromSettings (v);         // the owner's two by default (README section 56)
         showPlayTab = (bool) v.getProperty ("showPlayTab", juce::var (false));   // README section 60
+        autoStart = (bool) v.getProperty ("autoStart", juce::var (false));       // README section 61
         savedEntry = (int) v.getProperty ("entry", juce::var (-1));
         savedEntrySetlist = v.getProperty ("entrySetlist", juce::var()).toString();
         savedEntryPreset = v.getProperty ("entryPreset", juce::var()).toString();
@@ -1728,6 +1762,9 @@ void MainComponent::loadSettings()
     footswitchCard.setLayout (footswitch);
     guitarTagsCard.setTags (guitarTags);
     showPlayToggle.setToggleState (showPlayTab, juce::dontSendNotification);
+    autoStartToggle.setToggleState (autoStart, juce::dontSendNotification);
+    if (autoStart)
+        applyAutoStart (false);   // every start: the exe path may have changed, and the restart is per process
     rebuildTabs();
     setlistPanel.setGuitarTags (guitarTags);
     setlistPanel.setFootswitches (slotCount, footswitch.labels);
@@ -1844,7 +1881,8 @@ void MainComponent::saveSettings()
     o->setProperty ("slots", slotCount);                  // the number of buttons, for older versions
     o->setProperty ("footswitch", footswitch.toVar());    // rows, columns, larger row, labels (README section 55)
     o->setProperty ("guitarTags", guitarTags.toVar());
-    o->setProperty ("showPlayTab", showPlayTab);          // the Play tab is hidden unless this is on (README section 60)    // tag, badge, colour, guitar; warn on change (README section 56)
+    o->setProperty ("showPlayTab", showPlayTab);
+    o->setProperty ("autoStart", autoStart);              // start at login and restart after a crash, Windows (README section 61)          // the Play tab is hidden unless this is on (README section 60)    // tag, badge, colour, guitar; warn on change (README section 56)
     o->setProperty ("entry", savedEntry);                 // the song to come back to at startup
     o->setProperty ("entrySetlist", savedEntrySetlist);   // and the setlist it is in
     o->setProperty ("entryPreset", savedEntryPreset);     // the part playing in it: used only after a crash
