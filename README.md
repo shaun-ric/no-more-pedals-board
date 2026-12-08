@@ -567,3 +567,7 @@ Before, the status strip turned red after the first dropout and stayed red until
 **What changes for you:** a dropout is no longer shown in red for the rest of the gig; it is red for 10 seconds and amber for a minute. Check the Diagnostics totals or the log after the set.
 
 **To test on the rig:** unplug the Duo: the pill shows NO AUDIO in red. Plug it back: the pill should go green (or amber for a minute if the reconnection caused a dropout).
+
+## 52. An instrument's MIDI channel is always the first setting
+
+On the Edit tab, a node's graph settings (an instrument's **Listens to MIDI channel**, an input or output node's interface channel) are now always listed first, before the node's other settings. Before, the list followed the order the settings were created in, so a VST3 instrument with many settings of its own could push the MIDI channel to the bottom, off the screen. Nothing else about the list changes. (Sections 50 and 51 are on the `fix/plugin-midi-to-instrument` and `fix/stuck-notes` branches.)

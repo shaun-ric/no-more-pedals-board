@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <functional>
@@ -80,6 +82,10 @@ public:
             for (auto* p : rig.params().all())
                 if (p->nodeId == node->id() && p->id != activeId && ! p->hidden)
                     settings.push_back (p);   // (custom-drawn settings are listed too: they make the node presettable)
+
+            // Graph settings first (an instrument's MIDI channel, an interface channel), so a plugin with many
+            // settings of its own cannot push them off the screen (README section 52). Order otherwise kept.
+            std::stable_partition (settings.begin(), settings.end(), [] (const Param* p) { return p->structural; });
 
             bool presetable = false;
             for (auto* p : settings)
