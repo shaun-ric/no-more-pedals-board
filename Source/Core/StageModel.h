@@ -335,4 +335,68 @@ namespace stage
             return t;
         }
     };
+
+    // ---- A part or song change that has not arrived yet (README section 57) ------------------------------------
+    // Started when a part button is pressed or the song changes, with what should then be playing ("scene/preset").
+    // Pending until the rig reports it; after 3 s it is "not loaded" for 5 s (and reported once), then it clears.
+    // If it does arrive late, the failure clears at once and the late arrival is reported. Message thread only;
+    // the time is passed in so it can be tested.
+    class Pending
+    {
+    public:
+        enum class State { idle, pending, failed };
+        static constexpr juce::uint32 timeoutMs = 3000, failedShownMs = 5000;
+
+        void start (const juce::String& expectedNow, juce::uint32 nowMs)
+        {
+            expected = expectedNow;
+            startedMs = nowMs;
+            state = expected.isEmpty() ? State::idle : State::pending;
+            justFailed = lateArrival = false;
+        }
+
+        void cancel() { state = State::idle; expected = {}; justFailed = lateArrival = false; }
+
+        // Call regularly with what is playing now.
+        State update (const juce::String& current, juce::uint32 nowMs)
+        {
+            if (state == State::pending)
+            {
+                if (current == expected)
+                    state = State::idle;
+                else if (nowMs - startedMs >= timeoutMs)
+                {
+                    state = State::failed;
+                    failedMs = nowMs;
+                    justFailed = true;
+                }
+            }
+            else if (state == State::failed)
+            {
+                if (current == expected)
+                {
+                    state = State::idle;
+                    lateArrival = true;
+                    lateMs = nowMs - startedMs;
+                }
+                else if (nowMs - failedMs >= failedShownMs)
+                    state = State::idle;
+            }
+            return state;
+        }
+
+        State getState() const noexcept { return state; }
+        const juce::String& getExpected() const noexcept { return expected; }
+
+        // True once, right after the timeout: for the event log.
+        bool takeJustFailed() { const bool f = justFailed; justFailed = false; return f; }
+        // True once, when a change that was reported as not loaded arrived after all; `afterMs` since it started.
+        bool takeLateArrival (juce::uint32& afterMs) { const bool l = lateArrival; lateArrival = false; afterMs = lateMs; return l; }
+
+    private:
+        State state = State::idle;
+        juce::String expected;
+        juce::uint32 startedMs = 0, failedMs = 0, lateMs = 0;
+        bool justFailed = false, lateArrival = false;
+    };
 }

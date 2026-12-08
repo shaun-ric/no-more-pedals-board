@@ -141,7 +141,7 @@ MainComponent::MainComponent()
 
         midiRouter.setEventLog (&events);
         // Changing song or part leaves the tuner, so a forgotten tuner never leaves a song silent.
-        midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); setlists.step (delta); };
+        midiRouter.onSetlistStep = [this] (int delta) { setTuner (false); stepSong (delta); };
         midiRouter.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
         midiRouter.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
         sceneManager.start (startup.scene, startup.preset);
@@ -332,7 +332,7 @@ MainComponent::MainComponent()
 
     addChildComponent (playView);
 
-    stageView.onStep = [this] (int delta) { setTuner (false); setlists.step (delta); };
+    stageView.onStep = [this] (int delta) { setTuner (false); stepSong (delta); };
     stageView.onSlot = [this] (int slot) { setTuner (false); pressSlot (slot); };
     stageView.onTuner = [this] { setTuner (! engine.tunerOn.load()); };
     tunerTimer.onTick = [this] { tunerTick(); };
@@ -1446,10 +1446,70 @@ void MainComponent::pressSlot (int slot)
     if (presetId.isEmpty())
         return;
 
+    // Shown as loading on its button until the rig reports it (README section 57).
+    partPending.start (sceneManager.currentSceneId() + "/" + presetId, juce::Time::getMillisecondCounter());
+    pendingSlot = index;
+    pendingSlotName = footswitch.label (index) + " (" + presetId + ")";
+
     Command c;
     c.type = Command::Type::LoadScenePreset;
     c.text = presetId;
     rig.submit (std::move (c));
+}
+
+void MainComponent::stepSong (int delta)
+{
+    setlists.step (delta);
+    partPending.cancel();
+    pendingSlot = -1;
+
+    // What the new song starts on: its own starting preset, or its scene's first. A scene with no presets has
+    // nothing to wait for.
+    const int playing = setlists.playingIndex();
+    juce::String expected;
+    if (playing >= 0)
+    {
+        const auto& e = setlists.setlist().entries[(size_t) playing];
+        juce::String preset = e.preset;
+        if (preset.isEmpty())
+        {
+            const auto presets = library.listScenePresets (e.scene);
+            if (! presets.empty())
+                preset = presets.front().id;
+        }
+        if (preset.isNotEmpty())
+            expected = e.scene + "/" + preset;
+    }
+    songPending.start (expected, juce::Time::getMillisecondCounter());
+}
+
+juce::String MainComponent::playingKey() const
+{
+    return rig.getCurrentScene() + "/" + rig.getCurrentScenePreset();
+}
+
+// From the UI timer: clears a pending part or song when it arrives, and reports one that did not (README section 57).
+void MainComponent::checkPending()
+{
+    const auto now = juce::Time::getMillisecondCounter();
+    const auto current = playingKey();
+    juce::uint32 after = 0;
+
+    // A part pressed in a scene that is no longer playing (the song was changed some other way): forget it.
+    if (partPending.getState() != stage::Pending::State::idle && ! partPending.getExpected().startsWith (rig.getCurrentScene() + "/"))
+        partPending.cancel();
+
+    partPending.update (current, now);
+    if (partPending.takeJustFailed())
+        events.add ("Part change not confirmed after 3 s: button " + pendingSlotName);
+    if (partPending.takeLateArrival (after))
+        events.add ("Part change arrived after " + juce::String (after / 1000.0, 1) + " s: button " + pendingSlotName);
+
+    songPending.update (current, now);
+    if (songPending.takeJustFailed())
+        events.add ("Song change not confirmed after 3 s: " + songPending.getExpected());
+    if (songPending.takeLateArrival (after))
+        events.add ("Song change arrived after " + juce::String (after / 1000.0, 1) + " s: " + songPending.getExpected());
 }
 
 // Fills the Stage tab: the previous, current and next song, and what each footswitch button does.
@@ -1545,6 +1605,15 @@ void MainComponent::updateStage()
                 buttons[(size_t) p.slot].active = p.id == playingPreset;
             }
     }
+
+    // A part or song change that has not arrived yet (README section 57).
+    auto loadingOf = [] (const stage::Pending& p)
+    {
+        return p.getState() == stage::Pending::State::pending ? 1 : p.getState() == stage::Pending::State::failed ? 2 : 0;
+    };
+    if (pendingSlot >= 0 && pendingSlot < slotCount)
+        buttons[(size_t) pendingSlot].loading = loadingOf (partPending);
+    song.loading = loadingOf (songPending);
 
     stageView.setState (song, buttons, grid);
 }
@@ -2146,6 +2215,7 @@ void MainComponent::timerCallback()
     updatePlaySetlist();
     playView.refresh();
     stageView.refresh();
+    checkPending();
     updateStage();
     graphView.refresh();
     setlistPanel.refresh();

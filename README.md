@@ -630,3 +630,16 @@ The `[HB]` / `[P90]` at the end of a song's name now has its own list on the **S
 **Stored in** `settings.json` as `"guitarTags": {"warnOnChange", "tags": [{"tag", "badge", "colour", "guitar"}]}`. A settings file without it gets the two defaults above.
 
 **To test on the rig:** step through the setlist: each song's badge matches its guitar, the side tiles warn exactly where the guitar changes. On Setup, change P90's colour: Stage and the Setlist follow. Failure looks like a tag still shown as text in a name, or a warning between two songs on the same guitar.
+
+## 57. A part or song that is still loading says so
+
+Before, pressing a part button showed nothing until the part was playing; on a slow change (a capture or plugin to load) the screen still showed the old part as if nothing had happened.
+
+- **Part buttons.** The button you pressed gets an amber border, a ring and **Loading...** until the rig reports that part as playing; then it turns amber with PLAYING as before. The part that was playing keeps PLAYING until then, so the screen never claims something that is not playing yet (`docs/mockups/stage-loading-and-warning.png`).
+- **Songs.** After Previous / Next (on Stage or a footswitch), the song box shows **Loading...** in place of the scene line until the new song's first part is playing.
+- **If it has not arrived after 3 seconds**, the button (or song box) shows **Not loaded** in red for 5 seconds, and the event log gets "Part change not confirmed after 3 s: button C (...)" or "Song change not confirmed after 3 s: ...". The usual cause is a setlist entry or button that points at a preset the scene does not have (the status strip says which). If it does arrive later (a very slow load), the red clears at once and the log says how long it took.
+- The ring does not spin: nothing on the Stage tab is animated.
+
+**What changes for you:** nothing in what the buttons do; only what they show while a change is on its way.
+
+**To test on the rig:** press a part: a short "Loading..." (it may be too quick to see on parts that load nothing). Change song with Next: the song box shows Loading until the song is ready. To see "Not loaded", assign a button to a preset, then delete that preset on the Edit tab and press the button. Failure looks like Loading that never goes away, or "Not loaded" on a part that is in fact playing.

@@ -85,11 +85,13 @@ expect t11 "full disk: first 1 returned 0 original-intact 1 temp-gone 1" "backup
 # The Stage tab without a screen: a touch acts only when it goes down and up on the same target (README section 53);
 # the footswitch grid matches the mockup at 1600 x 1000, and part names lose their "<song> - " prefix (README section 54);
 # the footswitch layout survives settings.json, and an old "slots" count still works (README section 55); guitar tags
-# come from settings, match only at the end of a name, and an empty list draws and warns nothing (README section 56).
+# come from settings, match only at the end of a name, and an empty list draws and warns nothing (README section 56);
+# a part change shows as loading until it arrives, then "not loaded" after 3 s for 5 s (README section 57).
 expect t12 "touch: tap 4 shown 4 slide-off -1 shown-after-slide -1 back-on 105 slide-on -1 cancelled -1 down-after 0" \
           "grid: mockup 1 even 1 top 1 one-row 1 partial 1 over 8 shape 2x4 1x3 2x5" "names: 1 1 1 1 1 1 1" \
           "layout: round-trip 1 old-slots 1 none 1 bad 1 max 4x5 one-row 1,2,3,4,5" \
-          "tags: match 1 strip 1 warn 'Guitar change: HB' same '' untagged '' off '' longest 1 none 1 saved-empty 1 round-trip 1 missing 1 colours 1"
+          "tags: match 1 strip 1 warn 'Guitar change: HB' same '' untagged '' off '' longest 1 none 1 saved-empty 1 round-trip 1 missing 1 colours 1"  \
+          "pending: waits 1 arrives 1 times-out 1 1 once 1 shown-5s 1 1 late 1 replaced 1 nothing 1 wrap 1"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

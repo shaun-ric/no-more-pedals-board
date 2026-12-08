@@ -155,5 +155,41 @@ int main()
                      (int) emptyBack.list.empty(), (int) trip, (int) missing, (int) colours);
     }
 
+    // A part change that has not arrived (README section 57): it clears on arrival, times out at 3 s into "not loaded"
+    // for 5 s (reported once), clears at once if it arrives late, and a newer press replaces an older one.
+    {
+        using S = stage::Pending::State;
+        stage::Pending p;
+        p.start ("scene/verse", 1000);
+        const bool pend = p.update ("scene/chorus", 1500) == S::pending;
+        const bool arrived = p.update ("scene/verse", 1750) == S::idle && ! p.takeJustFailed();
+
+        p.start ("scene/lead", 10000);
+        const bool still = p.update ("scene/verse", 12999) == S::pending;
+        const bool failed = p.update ("scene/verse", 13000) == S::failed;
+        const bool reportedOnce = p.takeJustFailed() && ! p.takeJustFailed();
+        const bool shown = p.update ("scene/verse", 17999) == S::failed;
+        const bool cleared = p.update ("scene/verse", 18000) == S::idle;
+
+        p.start ("scene/lead", 20000);
+        p.update ("scene/verse", 23500);   // failed
+        juce::uint32 after = 0;
+        const bool late = p.update ("scene/lead", 24000) == S::idle && p.takeLateArrival (after) && after == 4000;
+
+        p.start ("scene/a", 30000);
+        p.start ("scene/b", 30100);         // a second press before the first arrived
+        const bool replaced = p.update ("scene/a", 30200) == S::pending && p.update ("scene/b", 30300) == S::idle;
+
+        p.start ({}, 40000);                // nothing to wait for (a scene with no presets)
+        const bool nothing = p.getState() == S::idle;
+
+        p.start ("scene/x", 0xffffff00u);   // across the millisecond counter's wrap
+        const bool wrap = p.update ("scene/y", 0x00000100u) == S::pending && p.update ("scene/y", 0x00000c00u) == S::failed;
+
+        std::printf ("pending: waits %d arrives %d times-out %d %d once %d shown-5s %d %d late %d replaced %d nothing %d wrap %d\n",
+                     (int) pend, (int) arrived, (int) still, (int) failed, (int) reportedOnce, (int) shown, (int) cleared,
+                     (int) late, (int) replaced, (int) nothing, (int) wrap);
+    }
+
     return 0;
 }

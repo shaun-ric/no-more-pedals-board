@@ -33,12 +33,13 @@ public:
         juce::String previous, current, next, detail;   // detail: the scene and position, such as "Scene: Clean   ·   Song 3 of 12"
         Badge previousBadge, currentBadge, nextBadge;
         juce::String previousWarning, nextWarning;      // "Guitar change: HB", or empty
+        int loading = 0;                                // the song change: 1 loading, 2 not loaded (README section 57)
         bool inSetlist = false;
         bool operator== (const Song& o) const
         {
             return previous == o.previous && current == o.current && next == o.next && detail == o.detail && inSetlist == o.inSetlist
                 && previousBadge == o.previousBadge && currentBadge == o.currentBadge && nextBadge == o.nextBadge
-                && previousWarning == o.previousWarning && nextWarning == o.nextWarning;
+                && previousWarning == o.previousWarning && nextWarning == o.nextWarning && loading == o.loading;
         }
     };
 
@@ -60,7 +61,8 @@ public:
         juce::String label;     // printed on the pedal's switch ("1", "A"...)
         juce::String preset;    // what it recalls, as shown; empty = nothing
         bool active = false;    // that preset is the one playing
-        bool operator== (const Button& o) const { return label == o.label && preset == o.preset && active == o.active; }
+        int loading = 0;        // 1 pressed, not arrived yet ("Loading..."); 2 not arrived after 3 s ("Not loaded")
+        bool operator== (const Button& o) const { return label == o.label && preset == o.preset && active == o.active && loading == o.loading; }
     };
 
     // The grid's shape (from the footswitch layout on the Setup tab).
@@ -383,10 +385,16 @@ private:
             g.drawFittedText (healthText, healthRect.reduced (6, 0), juce::Justification::centred, 1);
         }
 
-        g.setFont (font (type::secondary, false));
-        g.setColour (line);
-        g.drawText (song.detail, juce::Rectangle<int> (r.getX() + 16, r.getBottom() - 34, r.getWidth() - 32 - 100, 24),
-                    juce::Justification::centredLeft, true);
+        // The scene and position; while the song change has not arrived, "Loading..." (README section 57).
+        const juce::Rectangle<int> detailArea (r.getX() + 16, r.getBottom() - 34, r.getWidth() - 32 - 100, 24);
+        if (song.loading != 0)
+            paintLoading (g, detailArea, song.loading, juce::Justification::centredLeft);
+        else
+        {
+            g.setFont (font (type::secondary, false));
+            g.setColour (line);
+            g.drawText (song.detail, detailArea, juce::Justification::centredLeft, true);
+        }
 
         // The Tuner button, in the corner of the song box (where it always was).
         g.setColour (tunerOn ? live : juce::Colour (0xff2e3238));
@@ -416,6 +424,11 @@ private:
         {
             g.setColour (raised);
             g.fillRoundedRectangle (r, radius::stage);
+            if (b.loading != 0)   // pressed, not arrived: an amber (or, after 3 s, red) border; it is not PLAYING yet
+            {
+                g.setColour (b.loading == 1 ? live : danger);
+                g.drawRoundedRectangle (r.reduced (2.0f), radius::stage - 2.0f, 4.0f);
+            }
         }
         else
         {
@@ -448,9 +461,33 @@ private:
         {
             g.setColour (fg);
             g.setFont (font (large ? type::partLarge : type::partTop));
-            g.drawFittedText (b.preset, juce::Rectangle<int> (rect.getX() + 16, rect.getY() + 48, rect.getWidth() - 32, rect.getHeight() - 48 - 28),
+            const bool showLoading = b.loading != 0 && ! b.active;
+            g.drawFittedText (b.preset, juce::Rectangle<int> (rect.getX() + 16, rect.getY() + 48, rect.getWidth() - 32,
+                                                              rect.getHeight() - 48 - (showLoading ? 64 : 28)),
                               juce::Justification::centred, 3, 1.0f);
+            if (showLoading)
+                paintLoading (g, juce::Rectangle<int> (rect.getX() + 16, rect.getBottom() - 64, rect.getWidth() - 32, 32), b.loading,
+                              juce::Justification::centred);
         }
+    }
+
+    // "Loading..." with a static ring (amber), or "Not loaded" with a warning sign (red). No animation.
+    static void paintLoading (juce::Graphics& g, juce::Rectangle<int> area, int loading, juce::Justification just)
+    {
+        using namespace theme;
+        const bool failed = loading == 2;
+        const juce::String text = failed ? "Not loaded" : "Loading...";
+        const auto colour = failed ? danger : live;
+        g.setFont (font (area.getHeight() >= 30 ? type::value : type::secondary));
+        const int iconSize = area.getHeight() >= 30 ? 24 : 20;
+        const int w = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), text) + iconSize + 10;
+        auto line = just == juce::Justification::centred ? area.withSizeKeepingCentre (juce::jmin (w, area.getWidth()), area.getHeight())
+                                                         : area.withWidth (juce::jmin (w, area.getWidth()));
+        icon::draw (g, failed ? icon::Kind::warning : icon::Kind::ring,
+                    line.removeFromLeft (iconSize).withSizeKeepingCentre (iconSize, iconSize).toFloat(), colour, juce::Colours::white);
+        line.removeFromLeft (10);
+        g.setColour (colour);
+        g.drawText (text, line, juce::Justification::centredLeft, true);
     }
 
     // The note name large in the middle, and a needle on a scale from 50 cents flat to 50 cents sharp. Green

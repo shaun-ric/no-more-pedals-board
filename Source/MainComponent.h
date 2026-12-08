@@ -48,6 +48,13 @@ private:
     void updatePlaySetlist();
     void updateStage();
     void pressSlot (int slot);   // footswitch button 1, 2, 3...: recalls what the current song assigns to it
+    void stepSong (int delta);   // Previous / Next (Stage, footswitch): the song change, shown as loading until it arrives
+    // A part or song change that has not arrived yet (README section 57).
+    stage::Pending partPending, songPending;
+    int pendingSlot = -1;                 // the button pressed (from 0)
+    juce::String pendingSlotName;         // for the event log
+    juce::String playingKey() const;      // "scene/preset" playing now
+    void checkPending();
     void applyFootswitchLayout (const stage::FootswitchLayout& layout);
     void updateStatusStrip (const juce::StringArray& freshMidi);
     std::map<std::string, juce::Point<float>> savedPositions() const;
