@@ -15,6 +15,9 @@ Master output volume per output, outside scenes: Stage channel strips (minimisab
 ## Built 2026-11-29 on branch feature/vsti-channel-faders-blank-scene, not yet confirmed on the rig (README section 42)
 Instrument MIDI channel setting, linear-in-dB master faders that follow the pointer, blank new scenes.
 
+## Built 2026-12-08 on branch feature/gig-readiness (session 2), not yet confirmed on the rig
+- README 53: Stage touches act only on down-and-up on the same target, pressed look.
+
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.
 - Possible transient on re-enabling a capture (amp has no `onActivate` reset). More exposed since part changes stopped muting the outputs (README section 35).

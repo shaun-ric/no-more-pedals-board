@@ -571,3 +571,13 @@ Before, the status strip turned red after the first dropout and stayed red until
 ## 52. An instrument's MIDI channel is always the first setting
 
 On the Edit tab, a node's graph settings (an instrument's **Listens to MIDI channel**, an input or output node's interface channel) are now always listed first, before the node's other settings. Before, the list followed the order the settings were created in, so a VST3 instrument with many settings of its own could push the MIDI channel to the bottom, off the screen. Nothing else about the list changes. (Sections 50 and 51 are on the `fix/plugin-midi-to-instrument` and `fix/stuck-notes` branches.)
+
+## 53. Stage touches act only when you lift on the same button
+
+On the Stage tab, a touch now acts only if your finger goes down and comes up **on the same thing**: a footswitch button, the Previous or Next tile, a node chip, the Tuner button or the tuner display. While your finger is down, that button is drawn pressed (lighter, with a white border); slide off it and the pressed look goes. Lift somewhere else and nothing happens. Before, the touch acted on whatever was under the finger when it lifted, so a finger that slid from a part button onto Next changed the song.
+
+One touch still does what it did; nothing asks for a second touch. If the song changes (by a footswitch) while a finger is down, that touch does nothing.
+
+**What changes for you:** a sloppy tap that ends just outside a button no longer counts.
+
+**To test on the rig:** put a finger on a part button, slide onto the Next tile and lift: nothing happens. Tap Next: the next song, as before. Failure looks like a song change after the slide, or a tap that does nothing.

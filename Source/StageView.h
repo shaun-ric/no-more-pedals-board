@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Core/Node.h"
+#include "Core/StageModel.h"
 #include "PlayView.h"
 
 // A second playing view, built around songs: the previous, current and next entry of the setlist, a
@@ -57,6 +58,8 @@ public:
         if (s == song && b == buttons)
             return;
 
+        if (! (s == song))
+            touch.cancel();   // another song: a finger already down does not act on it
         song = s;
         buttons = b;
         resized();
@@ -65,6 +68,7 @@ public:
 
     void setNodes (const std::vector<std::shared_ptr<Node>>& all)
     {
+        touch.cancel();
         chips.clear();
         for (const auto& n : all)
             if (! n->isInput() && ! n->isOutput())
@@ -104,6 +108,8 @@ public:
 
         drawSide (prevRect, song.previous, "Previous", song.inSetlist && song.previous.isNotEmpty());
         drawSide (nextRect, song.next, "Next", song.inSetlist && song.next.isNotEmpty());
+        drawPressed (g, prevRect, tPrev, 10.0f);
+        drawPressed (g, nextRect, tNext, 10.0f);
 
         g.setColour (juce::Colour (0xfff2f2f2));
         g.fillRoundedRectangle (currentRect.toFloat(), 12.0f);
@@ -132,10 +138,12 @@ public:
         g.setColour (tunerOn ? juce::Colours::black : juce::Colour (0xfff2f2f2));
         g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
         g.drawText ("Tuner", tunerRect, juce::Justification::centred);
+        drawPressed (g, tunerRect, tTuner, 6.0f);
 
         if (tunerOn)
         {
             paintTuner (g);
+            drawPressed (g, tunerArea, tTunerArea, 12.0f);
             return;   // the footswitch buttons and node chips are covered while tuning
         }
 
@@ -165,6 +173,7 @@ public:
             g.setColour (text);
             g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
             g.drawFittedText (assigned ? b.preset : juce::String ("-"), inner, juce::Justification::centred, 2);
+            drawPressed (g, buttonRects[i], tButton + (int) i, 12.0f);
         }
 
         // ---- Node chips ---------------------------------------------------------------------------
@@ -179,6 +188,7 @@ public:
             g.setColour (on ? juce::Colours::black : juce::Colour (0xff7c8086));
             g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
             g.drawFittedText (n.displayName(), chipRects[i].reduced (8, 2), juce::Justification::centred, 2);
+            drawPressed (g, chipRects[i], tChip + (int) i, 8.0f);
         }
     }
 
@@ -224,36 +234,93 @@ public:
         }
     }
 
+    // Touches act only when the finger goes down and comes up on the same target (README section 53). The
+    // target under the finger is drawn pressed; sliding off it and lifting does nothing.
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        touch.down (targetAt (e.getPosition()));
+        repaint();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        const int before = touch.shownPressed();
+        touch.move (targetAt (e.getPosition()));
+        if (touch.shownPressed() != before)
+            repaint();
+    }
+
     void mouseUp (const juce::MouseEvent& e) override
     {
-        const auto p = e.getPosition();
-
-        if (tunerRect.contains (p) || (tunerOn && tunerArea.contains (p)))
-        {
-            if (onTuner) onTuner();
-            return;
-        }
-
-        if (prevRect.contains (p)) { if (onStep && song.inSetlist) onStep (-1); return; }
-        if (nextRect.contains (p)) { if (onStep && song.inSetlist) onStep (1); return; }
-
-        for (size_t i = 0; i < buttonRects.size(); ++i)
-            if (buttonRects[i].contains (p))
-            {
-                if (onSlot) onSlot ((int) i + 1);
-                return;
-            }
-
-        for (size_t i = 0; i < chipRects.size() && i < chips.size(); ++i)
-            if (chipRects[i].contains (p))
-            {
-                if (onToggleNode) onToggleNode (chips[i]->id());
-                repaint();
-                return;
-            }
+        const int target = touch.up (targetAt (e.getPosition()));
+        repaint();
+        act (target);
     }
 
 private:
+    // Touch targets: small integers, so a press can be followed while the finger moves.
+    enum Target { tTuner = 1, tTunerArea = 2, tPrev = 3, tNext = 4, tButton = 100, tChip = 300 };
+
+    int targetAt (juce::Point<int> p) const
+    {
+        if (tunerRect.contains (p))
+            return tTuner;
+        if (tunerOn)
+            return tunerArea.contains (p) ? tTunerArea : stage::Touch::none;   // buttons and chips are covered
+
+        if (prevRect.contains (p)) return song.inSetlist && song.previous.isNotEmpty() ? tPrev : stage::Touch::none;
+        if (nextRect.contains (p)) return song.inSetlist && song.next.isNotEmpty() ? tNext : stage::Touch::none;
+
+        for (size_t i = 0; i < buttonRects.size(); ++i)
+            if (buttonRects[i].contains (p))
+                return tButton + (int) i;
+
+        for (size_t i = 0; i < chipRects.size() && i < chips.size(); ++i)
+            if (chipRects[i].contains (p))
+                return tChip + (int) i;
+
+        return stage::Touch::none;
+    }
+
+    void act (int target)
+    {
+        if (target == stage::Touch::none)
+            return;
+
+        if (target == tTuner || target == tTunerArea) { if (onTuner) onTuner(); return; }
+        if (target == tPrev) { if (onStep && song.inSetlist) onStep (-1); return; }
+        if (target == tNext) { if (onStep && song.inSetlist) onStep (1); return; }
+
+        if (target >= tButton && target < tChip)
+        {
+            if (onSlot && target - tButton < (int) buttonRects.size())
+                onSlot (target - tButton + 1);
+            return;
+        }
+
+        const int chip = target - tChip;
+        if (chip >= 0 && chip < (int) chips.size())
+        {
+            if (onToggleNode) onToggleNode (chips[(size_t) chip]->id());
+            repaint();
+        }
+    }
+
+    bool isPressed (int target) const { return touch.shownPressed() == target; }
+
+    // The pressed look: the fill lightened by 15% and a 2 px border, while the finger is down on the target.
+    void drawPressed (juce::Graphics& g, juce::Rectangle<int> r, int target, float radius) const
+    {
+        if (! isPressed (target))
+            return;
+        g.setColour (juce::Colours::white.withAlpha (0.15f));
+        g.fillRoundedRectangle (r.toFloat(), radius);
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
+        g.drawRoundedRectangle (r.toFloat().reduced (1.0f), radius, 2.0f);
+    }
+
+    stage::Touch touch;
+
     // The note name large in the middle, and a needle on a scale from 50 cents flat to 50 cents sharp. Green
     // within 3 cents, amber within 10, red beyond.
     void paintTuner (juce::Graphics& g)
