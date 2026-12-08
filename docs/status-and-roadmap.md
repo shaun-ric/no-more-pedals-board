@@ -17,6 +17,7 @@ Instrument MIDI channel setting, linear-in-dB master faders that follow the poin
 
 ## Built 2026-12-08 on branch feature/gig-readiness (session 2), not yet confirmed on the rig
 - README 53: Stage touches act only on down-and-up on the same target, pressed look.
+- README 54: Theme.h and a RigBench LookAndFeel; Stage redrawn to the mockups (bottom row 60%, part names shortened, output strips with a dB scale).
 
 ## Known issues / unverified
 - Output 2 meter anomaly: owner to retest, noting which meter row reads 0/-inf with and without a model.

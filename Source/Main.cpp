@@ -1,6 +1,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include "MainComponent.h"
+#include "Theme.h"
 
 class RigBenchApplication : public juce::JUCEApplication
 {
@@ -11,10 +12,16 @@ public:
 
     void initialise (const juce::String&) override
     {
+        // The RigBench look (README section 54), used by every tab and dialog.
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         window = std::make_unique<MainWindow> (getApplicationName());
     }
 
-    void shutdown() override { window = nullptr; }
+    void shutdown() override
+    {
+        window = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
 
     void systemRequestedQuit() override { quit(); }
 
@@ -23,7 +30,7 @@ private:
     {
     public:
         explicit MainWindow (const juce::String& name)
-            : DocumentWindow (name, juce::Colours::darkgrey, DocumentWindow::allButtons)
+            : DocumentWindow (name, theme::bg, DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent(), true);
@@ -38,6 +45,7 @@ private:
         }
     };
 
+    theme::LookAndFeel lookAndFeel;   // declared before the window, so it outlives it
     std::unique_ptr<MainWindow> window;
 };
 

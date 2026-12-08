@@ -228,7 +228,7 @@ public:
 
             b.setButtonText (learning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
             b.setColour (juce::TextButton::buttonColourId,
-                         learning ? juce::Colour (0xffc07a10) : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                         learning ? theme::live : bound.isNotEmpty() ? theme::bound : theme::raised);
             clear.setVisible (isVisible() && bound.isNotEmpty());
         };
 

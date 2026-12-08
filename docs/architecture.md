@@ -15,6 +15,7 @@
 - `Nodes/`: input, output, NAM amp (loudness matching, input calibration, `passthrough`), IR, gate, compressor, overdrive, chorus, delay, reverb, eq3, eqshelf, eq10, VST3 effect, VSTi, MIDI out; `NodeFactory.cpp` registers types.
 - `MidiRouter.*`: bindings (in scene files), global bindings in `midi-map.json` (`setlist:next/prev`, `slot:N`, `tuner`), note/pitch bend forwarding to instruments. `NoteBus` keeps each event's channel; each `vsti` node filters to its `midichannel` (0 = `NoteBus::rigChannel`) and moves events to channel 1 for the plugin.
 - `SceneManager.*`, `SetlistManager.h`, `MainComponent.*`: tabs Play, Stage, Edit, Setlist, Setup, Diagnostics; `SlotsPanel.h`, `StageView.h`, `PluginWindow.h`, `NodesPanel.h`, `GraphView.h`.
+- `Theme.h`: the design tokens from `docs/mockups/README.md` (palette, type scale, spacing, icons as `juce::Path`) and `theme::LookAndFeel`, installed as the default in `Main.cpp`. Use the tokens, not literal colours, in new UI. `Core/StageModel.h`: the Stage logic without a screen (touch rule, footswitch grid, part names), tested by `tools/t12.cpp`.
 - Libraries: NeuralAmpModelerCore (third_party), JUCE 8.0.6 via CMake, optional ASIO SDK (`-DASIO_SDK_DIR`).
 
 ## Library layout (Documents\RigBench)

@@ -35,6 +35,7 @@ public:
     ~MainComponent() override;
 
     void resized() override;
+    void paint (juce::Graphics& g) override { g.fillAll (theme::bg); }
 
 private:
     void timerCallback() override;

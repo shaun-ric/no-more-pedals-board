@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "AudioEngine.h"
+#include "Theme.h"
 
 // The master output volume, one control per interface output (README section 39). The volume lives outside
 // scenes; MainComponent keeps the values, saves them in settings.json and gives them to the engine. Two looks:
@@ -27,6 +28,7 @@ public:
     OutputStrips (AudioEngine& e, Style s) : engine (e), style (s)
     {
         collapseButton.onClick = [this] { setCollapsed (! collapsed); if (onCollapsedChanged) onCollapsedChanged (collapsed); };
+        collapseButton.setTriggeredOnMouseDown (false);
         collapseButton.setTooltip ("Minimise or show the output strips");
         if (style == Style::stage)
             addAndMakeVisible (collapseButton);
@@ -103,7 +105,8 @@ public:
     {
         if (strips.empty())
             return 0;
-        return collapsed ? 20 + 14 * (int) strips.size() : 16 + stripWidth * (int) strips.size();
+        // As in the mockup: 232 px for two outputs (2 x 108 + 16), 64 px minimised.
+        return collapsed ? juce::jmax (64, 24 + 20 * (int) strips.size()) : 16 + stripWidth * (int) strips.size();
     }
     int preferredHeight() const { return 26 + rowHeight * (int) strips.size(); }
 
@@ -127,30 +130,36 @@ public:
             return;
         }
 
-        auto header = area.removeFromTop (36);
-        collapseButton.setButtonText (collapsed ? "<" : ">");
-        collapseButton.setBounds (header.removeFromRight (36).reduced (4));
-        titleArea = header;
-
+        // Stage, to docs/mockups/stage-playing.png: a 48 x 48 minimise button top right (top left when minimised);
+        // per output a card with its name, a 20 px meter, the fader (cap 40 x 28) with a dB scale, and the value.
         if (collapsed)
         {
-            area.reduce (8, 4);
-            for (auto& s : strips)
-                s->meterArea = area.removeFromLeft (14).reduced (2, 0);
+            collapseButton.setIcon (theme::icon::Kind::chevronLeft);
+            collapseButton.setBounds (8, 8, 48, 48);
+            for (size_t k = 0; k < strips.size(); ++k)
+            {
+                auto& st = *strips[k];
+                st.meterArea = juce::Rectangle<int> (14 + (int) k * 20, 72, 16, juce::jmax (0, getHeight() - 72 - 40));
+                st.nameArea = juce::Rectangle<int> (st.meterArea.getX() - 2, st.meterArea.getBottom() + 8, 20, 24);
+            }
             return;
         }
 
-        area.reduce (8, 0);
-        for (auto& s : strips)
+        collapseButton.setIcon (theme::icon::Kind::chevronRight);
+        collapseButton.setBounds (getWidth() - 56, 8, 48, 48);
+        titleArea = juce::Rectangle<int> (16, 4, 140, 56);
+
+        const int top = 116, bottom = juce::jmax (top + 40, getHeight() - 60);
+        for (size_t k = 0; k < strips.size(); ++k)
         {
-            auto strip = area.removeFromLeft (stripWidth).reduced (4, 0);
-            s->stripArea = strip;
-            s->nameArea = strip.removeFromTop (24);
-            s->valueArea = strip.removeFromBottom (28);
-            strip.reduce (0, 6);
-            s->meterArea = strip.removeFromLeft (16);
-            strip.removeFromLeft (4);
-            s->slider.setBounds (strip);
+            auto& st = *strips[k];
+            const int x0 = 8 + (int) k * stripWidth;
+            st.stripArea = juce::Rectangle<int> (x0 + 2, 64, stripWidth - 4, juce::jmax (0, getHeight() - 72));
+            st.nameArea = juce::Rectangle<int> (x0, 72, stripWidth, 24);
+            st.meterArea = juce::Rectangle<int> (x0 + 6, top, 20, bottom - top);
+            // The thumb radius is 14 (Theme), so the fader's range spans exactly top to bottom.
+            st.slider.setBounds (x0 + 52 - 20, top - 14, 40, bottom - top + 28);
+            st.valueArea = juce::Rectangle<int> (x0, bottom + 14, stripWidth, 30);
         }
     }
 
@@ -173,30 +182,64 @@ public:
             return;
         }
 
-        g.setColour (juce::Colour (0xff17191c));
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 10.0f);
+        using namespace theme;
+        g.setColour (strip);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), radius::tile);
 
-        if (! collapsed)
+        if (collapsed)
         {
-            g.setColour (juce::Colour (0xffb8bcc2));
-            g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-            g.drawText ("Outputs", titleArea.withTrimmedLeft (12), juce::Justification::centredLeft);
+            for (size_t k = 0; k < strips.size(); ++k)
+            {
+                drawMeter (g, *strips[k], true);
+                g.setColour (textDim);
+                g.setFont (font (type::secondary));
+                g.drawText (juce::String ((int) k + 1), strips[k]->nameArea, juce::Justification::centredTop);
+            }
+            return;
         }
 
-        for (auto& s : strips)
+        g.setColour (textDim);
+        g.setFont (font (type::secondary));
+        g.drawText ("Outputs", titleArea, juce::Justification::centredLeft);
+
+        for (auto& sp : strips)
         {
-            drawMeter (g, *s, true);
-            if (collapsed)
-                continue;
+            auto& st = *sp;
+            g.setColour (surface);
+            g.fillRoundedRectangle (st.stripArea.toFloat(), radius::chip);
 
-            g.setColour (juce::Colour (0xfff2f2f2));
-            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-            g.drawFittedText (s->name, s->nameArea, juce::Justification::centred, 1);
+            g.setColour (text);
+            g.setFont (font (type::secondary));
+            g.drawFittedText (st.name, st.nameArea, juce::Justification::centred, 1);
 
-            const float db = (float) s->slider.getValue();
-            g.setColour (db <= offDb ? juce::Colour (0xffe05050) : juce::Colour (0xffb8bcc2));
-            g.setFont (juce::FontOptions (15.0f));
-            g.drawText (textFor (db), s->valueArea, juce::Justification::centred);
+            drawMeter (g, st, true);
+
+            // The meter's marks at -6 and -18 dBFS.
+            const auto m = st.meterArea.toFloat();
+            for (const float d : { -6.0f, -18.0f })
+            {
+                g.setColour (juce::Colours::white.withAlpha (0.55f));
+                g.fillRect (m.getX(), m.getY() + m.getHeight() * (-d) / -floorDb, m.getWidth(), 2.0f);
+            }
+
+            // The fader's scale (linear in dB): ticks left of the track, numbers right of it.
+            const int x0 = st.nameArea.getX();
+            for (const float d : { 0.0f, -6.0f, -12.0f, -20.0f, -30.0f, -40.0f, -50.0f, -60.0f })
+            {
+                const float y = (float) st.slider.getY() + st.slider.getPositionOfValue (d);
+                const bool zero = d == 0.0f;
+                g.setColour (zero ? text : textOff);
+                g.fillRect ((float) x0 + 34.0f, y - (zero ? 1.5f : 1.0f), zero ? 12.0f : 8.0f, zero ? 3.0f : 2.0f);
+                g.setColour (zero ? text : textDim);
+                g.setFont (font (type::detail, zero));
+                g.drawText (d <= offDb ? juce::String ("Off") : juce::String ((int) d), x0 + 78, (int) y - 8, 30, 16,
+                            juce::Justification::centredLeft);
+            }
+
+            const float db = (float) st.slider.getValue();
+            g.setColour (db <= offDb ? danger : text);
+            g.setFont (font (type::value));
+            g.drawText (textFor (db), st.valueArea, juce::Justification::centred);
         }
     }
 
@@ -221,7 +264,7 @@ private:
         int clipHold = 0;
     };
 
-    static constexpr int stripWidth = 92;
+    static constexpr int stripWidth = 108;
     static constexpr int rowHeight = 36;
     static constexpr float floorDb = -60.0f;
 
@@ -255,13 +298,12 @@ private:
     void drawMeter (juce::Graphics& g, const Strip& s, bool vertical)
     {
         const auto bar = s.meterArea.toFloat();
-        g.setColour (juce::Colour (0xff202020));
+        g.setColour (theme::meterBg);
         g.fillRoundedRectangle (bar, 3.0f);
 
         const float db = juce::Decibels::gainToDecibels (s.level, floorDb);
         const float frac = juce::jlimit (0.0f, 1.0f, (db - floorDb) / -floorDb);
-        g.setColour (s.clipHold > 0 || db > -3.0f ? juce::Colour (0xffe05050)
-                                                  : db > -12.0f ? juce::Colour (0xffe0b040) : juce::Colour (0xff50b070));
+        g.setColour (s.clipHold > 0 || db > -3.0f ? theme::danger : db > -12.0f ? theme::warn : theme::ok);
 
         if (vertical)
             g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * frac), 3.0f);
@@ -272,7 +314,7 @@ private:
     AudioEngine& engine;
     Style style;
     bool collapsed = false;
-    juce::TextButton collapseButton;
+    theme::IconButton collapseButton { theme::icon::Kind::chevronRight };
     juce::Rectangle<int> titleArea;
     std::vector<std::unique_ptr<Strip>> strips;
 

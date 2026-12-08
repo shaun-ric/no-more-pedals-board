@@ -82,8 +82,10 @@ expect t9 "nan: stuck 0 finite 1 faults 1 resets 1 resumed 1" "inf: stuck 0 fini
 # falls back to its .bak, and a damaged file never replaces a good backup (README section 45).
 expect t11 "full disk: first 1 returned 0 original-intact 1 temp-gone 1" "backup: saved 1 bak-is-previous 1" \
            "damaged: used-backup 1 entry 3" "after repair: bak-kept 1 used-backup 0 entry 4"
-# The Stage tab without a screen: a touch acts only when it goes down and up on the same target (README section 53).
-expect t12 "touch: tap 4 shown 4 slide-off -1 shown-after-slide -1 back-on 105 slide-on -1 cancelled -1 down-after 0"
+# The Stage tab without a screen: a touch acts only when it goes down and up on the same target (README section 53);
+# the footswitch grid matches the mockup at 1600 x 1000, and part names lose their "<song> - " prefix (README section 54).
+expect t12 "touch: tap 4 shown 4 slide-off -1 shown-after-slide -1 back-on 105 slide-on -1 cancelled -1 down-after 0" \
+          "grid: mockup 1 even 1 top 1 one-row 1 partial 1 over 8 shape 2x4 1x3 2x5" "names: 1 1 1 1 1 1 1"
 
 # ---- 3. The generated song library is consistent ------------------------------------------------------
 echo "== 3. Library generator and validator"

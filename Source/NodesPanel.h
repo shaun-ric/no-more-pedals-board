@@ -4,6 +4,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "Theme.h"
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -841,9 +843,9 @@ private:
 
                 r.learn->setButtonText (isLearning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
                 r.learn->setColour (juce::TextButton::buttonColourId,
-                                    isLearning ? juce::Colour (0xffc07a10)
-                                               : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a)
-                                                                    : juce::Colour (0xff3a3a3a));
+                                    isLearning ? theme::live
+                                               : bound.isNotEmpty() ? theme::bound
+                                                                    : theme::raised);
                 r.clear->setVisible (bound.isNotEmpty());
             }
         }

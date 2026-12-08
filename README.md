@@ -581,3 +581,20 @@ One touch still does what it did; nothing asks for a second touch. If the song c
 **What changes for you:** a sloppy tap that ends just outside a button no longer counts.
 
 **To test on the rig:** put a finger on a part button, slide onto the Next tile and lift: nothing happens. Tap Next: the next song, as before. Failure looks like a song change after the slide, or a tap that does nothing.
+
+## 54. A new look, and the Stage tab redrawn for a 1600 x 1000 screen
+
+The designer's mockups (`docs/mockups/`, approved) are now the app's look. Everything is drawing only: no setting, file or MIDI binding changes.
+
+- **One theme for every tab** (`Source/Theme.h`): the mockup's colours, text sizes and spacing, used by a RigBench look for buttons, menus, sliders, switches and tabs. The tab bar is a dark bar with the selected tab raised and underlined in amber. On/off settings are drawn as switches instead of tick boxes. Amber now always means "live" (the playing part, the Tuner while on, a MIDI button that is waiting for a switch); green, amber and red are used only for health, levels and the tuner.
+- **Stage, to `stage-playing.png`:**
+  - Previous and Next tiles with a chevron, the song name in 24 px; the song box with the name in 40 px, the health pill (now 200 x 40, so "DROPOUT 25 s" fits) and "Scene: ... · Song 6 of 24". The **Tuner button stays where it was**, same size.
+  - The footswitch buttons show the switch's label top left (1-8 for now; section 55 lets you set them). **With two rows of buttons, the bottom row is now 60% of the height** (the row used first; the top row 40%). Empty buttons recede: dark, with a dashed outline and no "-". The playing part is amber with a white inner border and the word **PLAYING**, so colour is never the only sign.
+  - **Part names drop the song's name**: a preset stored as "Still into You - Verse" shows as "Verse" (also "<scene name> - "). Display only; the stored names do not change.
+  - Node chips: on = the node's colour, off = dark with an outline.
+  - **Output strips:** 232 px wide for two outputs (108 px each), a dB scale beside each fader (0, -6, -12, -20, -30, -40, -50, Off), a 20 px meter with marks at -6 and -18 dBFS, a 40 x 28 fader cap, the value in 20 px, and a 48 x 48 minimise button (64 px wide when minimised, with the outputs numbered under the meters). **The faders are still linear in dB and still follow your finger** (section 42).
+- The window opens at 1600 x 1000 instead of 1400 x 1000 (it is maximised on stage anyway).
+
+**What changes for you:** the bottom row of footswitch buttons is larger than the top row when there are two rows; part names are shorter. Nothing moves between songs.
+
+**To test on the rig:** look at the Stage tab full screen and compare it with `docs/mockups/stage-playing.png`. Drag each output fader: the cap stays under your finger and the value follows the scale. Minimise and reopen the strips. Look at each other tab for anything unreadable (dark text on dark, clipped labels). Fonts on Windows are a little narrower than in the mockup. Failure looks like a fader whose cap is not where its value is on the scale, or text that cannot be read.

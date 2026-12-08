@@ -536,7 +536,7 @@ MainComponent::MainComponent()
     statsStart = juce::Time::getCurrentTime();
     updateTabVisibility();
     startTimerHz (4);
-    setSize (1400, 1000);
+    setSize (1600, 1000);   // the owner's screen (README section 54); the window is maximised on stage
 }
 
 MainComponent::~MainComponent()
@@ -1168,8 +1168,8 @@ void MainComponent::refreshSceneLists()
     const juce::String bound = midiRouter.sceneBindingText ("scenepreset");
     scenePresetLearn.setButtonText (learningThis ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
     scenePresetLearn.setColour (juce::TextButton::buttonColourId,
-                                learningThis ? juce::Colour (0xffc07a10)
-                                             : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                                learningThis ? theme::live
+                                             : bound.isNotEmpty() ? theme::bound : theme::raised);
     scenePresetClear.setVisible (currentTab() == tabEdit && bound.isNotEmpty());
 
     // The "recall this preset" binding belongs to whichever preset is selected above.
@@ -1183,8 +1183,8 @@ void MainComponent::refreshSceneLists()
         recallLearn.setEnabled (! target.empty());
         recallLearn.setButtonText (learning ? juce::String ("Learning...") : text.isNotEmpty() ? text : juce::String ("MIDI"));
         recallLearn.setColour (juce::TextButton::buttonColourId,
-                               learning ? juce::Colour (0xffc07a10)
-                                        : text.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                               learning ? theme::live
+                                        : text.isNotEmpty() ? theme::bound : theme::raised);
         recallClear.setVisible (currentTab() == tabEdit && text.isNotEmpty());
     }
 }
@@ -1424,6 +1424,12 @@ void MainComponent::updateStage()
     StageView::Song song;
     std::vector<StageView::Button> buttons ((size_t) slotCount);
 
+    StageView::Grid grid;
+    stage::defaultShape (slotCount, grid.rows, grid.cols);
+    grid.larger = grid.rows == 2 ? stage::LargerRow::bottom : stage::LargerRow::none;
+    for (int k = 0; k < slotCount; ++k)
+        buttons[(size_t) k].label = juce::String (k + 1);
+
     const auto presets = library.listScenePresets (sceneManager.currentSceneId());
     const juce::String playingPreset = rig.getCurrentScenePreset();
 
@@ -1458,13 +1464,15 @@ void MainComponent::updateStage()
         song.current = entryName (entries[(size_t) playing]);
         song.previous = playing > 0 ? entryName (entries[(size_t) playing - 1]) : juce::String();
         song.next = playing + 1 < (int) entries.size() ? entryName (entries[(size_t) playing + 1]) : juce::String();
-        song.detail = "Scene: " + sceneName + "     " + juce::String (playing + 1) + " of " + juce::String ((int) entries.size());
+        song.detail = "Scene: " + sceneName + juce::String (juce::CharPointer_UTF8 ("   \xc2\xb7   Song "))
+                      + juce::String (playing + 1) + " of " + juce::String ((int) entries.size());
 
+        // Part names without the "<song> - " their presets are stored with (display only, README section 54).
         const auto& e = entries[(size_t) playing];
         for (int k = 0; k < slotCount; ++k)
             if (k < (int) e.slots.size() && e.slots[(size_t) k].isNotEmpty())
             {
-                buttons[(size_t) k].preset = presetName (e.scene, e.slots[(size_t) k]);
+                buttons[(size_t) k].preset = stage::partName (presetName (e.scene, e.slots[(size_t) k]), song.current, sceneName);
                 buttons[(size_t) k].active = e.slots[(size_t) k] == playingPreset;
             }
     }
@@ -1477,12 +1485,12 @@ void MainComponent::updateStage()
         for (const auto& p : presets)
             if (p.slot >= 0 && p.slot < slotCount)
             {
-                buttons[(size_t) p.slot].preset = p.name;
+                buttons[(size_t) p.slot].preset = stage::partName (p.name, {}, sceneName);
                 buttons[(size_t) p.slot].active = p.id == playingPreset;
             }
     }
 
-    stageView.setState (song, buttons);
+    stageView.setState (song, buttons, grid);
 }
 
 // Global settings that belong to no scene: the switching times, and which setlist is current.
@@ -2120,7 +2128,7 @@ void MainComponent::timerCallback()
         const juce::String bound = midiRouter.sceneBindingText ("tuner");
         tunerLearn.setButtonText (learning ? juce::String ("Learning...") : bound.isNotEmpty() ? bound : juce::String ("MIDI"));
         tunerLearn.setColour (juce::TextButton::buttonColourId,
-                              learning ? juce::Colour (0xffc07a10) : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                              learning ? theme::live : bound.isNotEmpty() ? theme::bound : theme::raised);
         tunerClear.setVisible (currentTab() == tabSetup && bound.isNotEmpty());
     }
 

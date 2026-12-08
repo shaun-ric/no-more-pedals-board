@@ -10,17 +10,19 @@
 #include "Core/Node.h"
 #include "Core/StageModel.h"
 #include "PlayView.h"
+#include "Theme.h"
 
 // A second playing view, built around songs: the previous, current and next entry of the setlist, a
 // large button for each footswitch slot (showing the scene preset it recalls in this song), and a strip
 // of node chips. Everything can be touched: the song names step through the setlist, the slot buttons
-// recall their scene preset, and a chip switches its node.
+// recall their scene preset, and a chip switches its node. Drawn to docs/mockups/stage-playing.png (README
+// section 54); the arithmetic follows docs/mockups/src/stage.html.
 class StageView : public juce::Component
 {
 public:
     struct Song
     {
-        juce::String previous, current, next, detail;   // detail: the scene and position, such as "Scene: Clean   3 of 12"
+        juce::String previous, current, next, detail;   // detail: the scene and position, such as "Scene: Clean   ·   Song 3 of 12"
         bool inSetlist = false;
         bool operator== (const Song& o) const
         {
@@ -30,9 +32,18 @@ public:
 
     struct Button
     {
-        juce::String preset;    // what it recalls; empty = nothing
+        juce::String label;     // printed on the pedal's switch ("1", "A"...)
+        juce::String preset;    // what it recalls, as shown; empty = nothing
         bool active = false;    // that preset is the one playing
-        bool operator== (const Button& o) const { return preset == o.preset && active == o.active; }
+        bool operator== (const Button& o) const { return label == o.label && preset == o.preset && active == o.active; }
+    };
+
+    // The grid's shape (from the footswitch layout on the Setup tab).
+    struct Grid
+    {
+        int rows = 2, cols = 4;
+        stage::LargerRow larger = stage::LargerRow::bottom;
+        bool operator== (const Grid& o) const { return rows == o.rows && cols == o.cols && larger == o.larger; }
     };
 
     std::function<void (int delta)> onStep;
@@ -53,15 +64,16 @@ public:
         repaint();
     }
 
-    void setState (const Song& s, const std::vector<Button>& b)
+    void setState (const Song& s, const std::vector<Button>& b, const Grid& gr)
     {
-        if (s == song && b == buttons)
+        if (s == song && b == buttons && gr == grid)
             return;
 
         if (! (s == song))
             touch.cancel();   // another song: a finger already down does not act on it
         song = s;
         buttons = b;
+        grid = gr;
         resized();
         repaint();
     }
@@ -92,145 +104,92 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff101214));
+        using namespace theme;
+        g.fillAll (bg);
 
         // ---- The song header -------------------------------------------------------------------
-        auto drawSide = [&] (juce::Rectangle<int> r, const juce::String& text, const char* arrow, bool enabled)
-        {
-            g.setColour (enabled ? juce::Colour (0xff23262a) : juce::Colour (0xff17191c));
-            g.fillRoundedRectangle (r.toFloat(), 10.0f);
-            g.setColour (enabled ? juce::Colour (0xffb8bcc2) : juce::Colour (0xff4a4e54));
-            g.setFont (juce::FontOptions (15.0f));
-            g.drawText (arrow, r.reduced (12, 8).removeFromTop (22), juce::Justification::centredLeft);
-            g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-            g.drawFittedText (text, r.reduced (12, 8).withTrimmedTop (22), juce::Justification::centred, 2);
-        };
+        paintSide (g, prevRect, song.previous, "Previous", false, song.inSetlist && song.previous.isNotEmpty());
+        paintSide (g, nextRect, song.next, "Next", true, song.inSetlist && song.next.isNotEmpty());
+        drawPressed (g, prevRect, tPrev, radius::tile);
+        drawPressed (g, nextRect, tNext, radius::tile);
 
-        drawSide (prevRect, song.previous, "Previous", song.inSetlist && song.previous.isNotEmpty());
-        drawSide (nextRect, song.next, "Next", song.inSetlist && song.next.isNotEmpty());
-        drawPressed (g, prevRect, tPrev, 10.0f);
-        drawPressed (g, nextRect, tNext, 10.0f);
-
-        g.setColour (juce::Colour (0xfff2f2f2));
-        g.fillRoundedRectangle (currentRect.toFloat(), 12.0f);
-        g.setColour (juce::Colours::black);
-        g.setFont (juce::FontOptions (40.0f, juce::Font::bold));
-        g.drawFittedText (song.current.isNotEmpty() ? song.current : juce::String ("(no song)"),
-                          currentRect.reduced (16, 10).withTrimmedTop (healthRect.getHeight()).withTrimmedBottom (28),
-                          juce::Justification::centred, 2);
-
-        // The health pill, top right of the song box: always a word as well as a colour.
-        if (healthText.isNotEmpty())
-        {
-            g.setColour (healthLevel >= 2 ? juce::Colour (0xffe05a4a) : healthLevel == 1 ? juce::Colour (0xffe0b030) : juce::Colour (0xff3fd06a));
-            g.fillRoundedRectangle (healthRect.toFloat(), 10.0f);
-            g.setColour (juce::Colours::black);
-            g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
-            g.drawFittedText (healthText, healthRect.reduced (6, 0), juce::Justification::centred, 1);
-        }
-        g.setFont (juce::FontOptions (16.0f));
-        g.setColour (juce::Colour (0xff3a3d42));
-        g.drawText (song.detail, currentRect.reduced (16, 8).removeFromBottom (24), juce::Justification::centred);
-
-        // The Tuner button, in the corner of the song box.
-        g.setColour (tunerOn ? juce::Colour (0xffd9822b) : juce::Colour (0xff2e3238));
-        g.fillRoundedRectangle (tunerRect.toFloat(), 6.0f);
-        g.setColour (tunerOn ? juce::Colours::black : juce::Colour (0xfff2f2f2));
-        g.setFont (juce::FontOptions (15.0f, juce::Font::bold));
-        g.drawText ("Tuner", tunerRect, juce::Justification::centred);
-        drawPressed (g, tunerRect, tTuner, 6.0f);
+        paintSongBox (g);
 
         if (tunerOn)
         {
             paintTuner (g);
-            drawPressed (g, tunerArea, tTunerArea, 12.0f);
+            drawPressed (g, tunerArea, tTunerArea, radius::stage);
             return;   // the footswitch buttons and node chips are covered while tuning
         }
 
         // ---- The footswitch buttons ----------------------------------------------------------------
         for (size_t i = 0; i < buttonRects.size() && i < buttons.size(); ++i)
         {
-            const auto& b = buttons[i];
-            const bool assigned = b.preset.isNotEmpty();
-            auto r = buttonRects[i].toFloat();
-
-            g.setColour (b.active ? juce::Colour (0xffd9822b) : assigned ? juce::Colour (0xff2e3238) : juce::Colour (0xff181a1d));
-            g.fillRoundedRectangle (r, 12.0f);
-
-            if (b.active)
-            {
-                g.setColour (juce::Colours::white.withAlpha (0.9f));
-                g.drawRoundedRectangle (r.reduced (1.5f), 12.0f, 3.0f);
-            }
-
-            const auto text = b.active ? juce::Colours::black : assigned ? juce::Colour (0xfff2f2f2) : juce::Colour (0xff4a4e54);
-            auto inner = buttonRects[i].reduced (12, 8);
-
-            g.setColour (text.withAlpha (b.active ? 0.7f : 0.6f));
-            g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-            g.drawText (juce::String ((int) i + 1), inner.removeFromTop (24), juce::Justification::centredLeft);
-
-            g.setColour (text);
-            g.setFont (juce::FontOptions (28.0f, juce::Font::bold));
-            g.drawFittedText (assigned ? b.preset : juce::String ("-"), inner, juce::Justification::centred, 2);
-            drawPressed (g, buttonRects[i], tButton + (int) i, 12.0f);
+            paintButton (g, buttons[i], buttonRects[i], buttonIsLarge[i]);
+            drawPressed (g, buttonRects[i], tButton + (int) i, radius::stage);
         }
 
-        // ---- Node chips ---------------------------------------------------------------------------
+        // ---- Node chips: on = the node's colour, off = outlined ----------------------------------------------
         for (size_t i = 0; i < chipRects.size() && i < chips.size(); ++i)
         {
             const auto& n = *chips[i];
             const bool on = n.activeParam() != nullptr && n.activeParam()->on();
-            const auto base = PlayView::colourFor (n);
+            const auto r = chipRects[i].toFloat();
 
-            g.setColour (on ? base : juce::Colour (0xff23262a));
-            g.fillRoundedRectangle (chipRects[i].toFloat(), 8.0f);
-            g.setColour (on ? juce::Colours::black : juce::Colour (0xff7c8086));
-            g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
-            g.drawFittedText (n.displayName(), chipRects[i].reduced (8, 2), juce::Justification::centred, 2);
-            drawPressed (g, chipRects[i], tChip + (int) i, 8.0f);
+            g.setColour (on ? PlayView::colourFor (n) : surface);
+            g.fillRoundedRectangle (r, radius::chip);
+            if (! on)
+            {
+                g.setColour (line);
+                g.drawRoundedRectangle (r.reduced (1.0f), radius::chip, 2.0f);
+            }
+            g.setColour (on ? juce::Colours::black : juce::Colour (0xff8a8f96));
+            g.setFont (font (type::secondary));
+            g.drawFittedText (n.displayName(), chipRects[i].reduced (8, 2), juce::Justification::centred, 2, 1.0f);
+            drawPressed (g, chipRects[i], tChip + (int) i, radius::chip);
         }
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced (12);
+        auto area = getLocalBounds().reduced (theme::space::gutter);
 
         auto header = area.removeFromTop (juce::jmin (170, area.getHeight() / 4));
-        area.removeFromTop (12);
+        area.removeFromTop (theme::space::gutter);
         const int sideW = header.getWidth() / 4;
         prevRect = header.removeFromLeft (sideW);
         nextRect = header.removeFromRight (sideW);
-        header.reduce (12, 0);
+        header.reduce (theme::space::gutter, 0);
         currentRect = header;
 
         chipRects.clear();
         auto chipArea = area.removeFromBottom (chips.empty() ? 0 : 56);
         if (! chips.empty())
         {
-            area.removeFromBottom (12);
-            const int gap = 8;
+            area.removeFromBottom (theme::space::gutter);
+            const int gap = theme::space::inGroup;
             const int w = juce::jmin (180, (chipArea.getWidth() - gap * ((int) chips.size() - 1)) / (int) chips.size());
             for (size_t i = 0; i < chips.size(); ++i)
                 chipRects.push_back (juce::Rectangle<int> (chipArea.getX() + (int) i * (w + gap), chipArea.getY(), w, chipArea.getHeight()));
         }
 
+        // In the song box: the Tuner button bottom right (where it always was), the health pill top right.
         tunerRect = juce::Rectangle<int> (currentRect.getRight() - 92, currentRect.getBottom() - 38, 84, 30);
-        healthRect = juce::Rectangle<int> (currentRect.getRight() - 168, currentRect.getY() + 8, 160, 40);
+        healthRect = juce::Rectangle<int> (currentRect.getRight() - 208, currentRect.getY() + 8, 200, 40);
         tunerArea = area.getUnion (chipArea);
 
+        // The footswitch grid, in the shape set on the Setup tab; one row may be larger (the bottom row, used first).
         buttonRects.clear();
-        const int n = (int) buttons.size();
-        if (n > 0)
+        buttonIsLarge.clear();
+        const auto rects = stage::gridRects (area.getX(), area.getY(), area.getWidth(), area.getHeight(),
+                                             grid.rows, grid.cols, (int) buttons.size(), grid.larger, theme::space::gutter);
+        int smallest = 1 << 30;
+        for (const auto& r : rects)
+            smallest = juce::jmin (smallest, r.h);
+        for (const auto& r : rects)
         {
-            const int cols = n <= 4 ? n : (n + 1) / 2;
-            const int rows = (n + cols - 1) / cols;
-            const int gap = 12;
-            const int w = (area.getWidth() - gap * (cols - 1)) / cols;
-            const int h = (area.getHeight() - gap * (rows - 1)) / rows;
-            for (int i = 0; i < n; ++i)
-                buttonRects.push_back (juce::Rectangle<int> (area.getX() + (i % cols) * (w + gap),
-                                                             area.getY() + (i / cols) * (h + gap), w, h));
+            buttonRects.push_back ({ r.x, r.y, r.w, r.h });
+            buttonIsLarge.push_back (r.h > smallest);
         }
     }
 
@@ -319,7 +278,132 @@ private:
         g.drawRoundedRectangle (r.toFloat().reduced (1.0f), radius, 2.0f);
     }
 
-    stage::Touch touch;
+    // Previous / Next: a chevron and the word, the song name (24 px, two lines).
+    void paintSide (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& name, const char* caption, bool isNext, bool enabled)
+    {
+        using namespace theme;
+        g.setColour (enabled ? raised : surface);
+        g.fillRoundedRectangle (r.toFloat(), radius::tile);
+
+        const auto dim = enabled ? textDim : textOff;
+        auto cap = juce::Rectangle<int> (r.getX() + 14, r.getY() + 12, r.getWidth() - 28, 28);
+        g.setFont (font (type::secondary));
+        const int textW = juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), caption) + 2;
+        if (isNext)
+        {
+            g.setColour (dim);
+            g.drawText (caption, cap.withWidth (textW), juce::Justification::centredLeft);
+            icon::draw (g, icon::Kind::chevronRight, cap.withX (cap.getX() + textW + 6).withWidth (18).toFloat(), dim);
+        }
+        else
+        {
+            icon::draw (g, icon::Kind::chevronLeft, cap.withWidth (18).toFloat(), dim);
+            g.setColour (dim);
+            g.drawText (caption, cap.withTrimmedLeft (24).withWidth (textW), juce::Justification::centredLeft);
+        }
+
+        if (name.isNotEmpty())
+        {
+            g.setColour (enabled ? text : textOff);
+            g.setFont (font (type::label));
+            g.drawFittedText (name, juce::Rectangle<int> (r.getX() + 14, r.getY() + 44, r.getWidth() - 28, 74),
+                              juce::Justification::centred, 2, 1.0f);
+        }
+    }
+
+    // The current song: name 40 px on a light box, the health pill, the scene and position, the Tuner button.
+    void paintSongBox (juce::Graphics& g)
+    {
+        using namespace theme;
+        const auto r = currentRect;
+        g.setColour (songBox);
+        g.fillRoundedRectangle (r.toFloat(), radius::stage);
+
+        g.setColour (juce::Colours::black);
+        g.setFont (font (type::song));
+        g.drawFittedText (song.current.isNotEmpty() ? song.current : juce::String ("(no song)"),
+                          juce::Rectangle<int> (r.getX() + 16, r.getY() + 50, r.getWidth() - 32, r.getHeight() - 50 - 38),
+                          juce::Justification::centred, 2, 1.0f);
+
+        // The health pill, top right: always a word as well as a colour.
+        if (healthText.isNotEmpty())
+        {
+            g.setColour (healthLevel >= 2 ? danger : healthLevel == 1 ? warn : ok);
+            g.fillRoundedRectangle (healthRect.toFloat(), radius::tile);
+            g.setColour (juce::Colours::black);
+            g.setFont (font (type::value));
+            g.drawFittedText (healthText, healthRect.reduced (6, 0), juce::Justification::centred, 1);
+        }
+
+        g.setFont (font (type::secondary, false));
+        g.setColour (line);
+        g.drawText (song.detail, juce::Rectangle<int> (r.getX() + 16, r.getBottom() - 34, r.getWidth() - 32 - 100, 24),
+                    juce::Justification::centredLeft, true);
+
+        // The Tuner button, in the corner of the song box (where it always was).
+        g.setColour (tunerOn ? live : juce::Colour (0xff2e3238));
+        g.fillRoundedRectangle (tunerRect.toFloat(), radius::control);
+        g.setColour (tunerOn ? juce::Colours::black : text);
+        g.setFont (font (15.0f));
+        g.drawText ("Tuner", tunerRect, juce::Justification::centred);
+        drawPressed (g, tunerRect, tTuner, radius::control);
+    }
+
+    // A footswitch button: the switch's label top left; the part name in the middle (26 px, 30 px on the larger
+    // row); the playing part amber with a white inner border and PLAYING; an empty button recedes (dark, dashed).
+    void paintButton (juce::Graphics& g, const Button& b, juce::Rectangle<int> rect, bool large)
+    {
+        using namespace theme;
+        const bool assigned = b.preset.isNotEmpty();
+        const auto r = rect.toFloat();
+
+        if (b.active)
+        {
+            g.setColour (live);
+            g.fillRoundedRectangle (r, radius::stage);
+            g.setColour (juce::Colours::white.withAlpha (0.92f));
+            g.drawRoundedRectangle (r.reduced (2.0f), radius::stage - 2.0f, 4.0f);
+        }
+        else if (assigned)
+        {
+            g.setColour (raised);
+            g.fillRoundedRectangle (r, radius::stage);
+        }
+        else
+        {
+            g.setColour (bg);
+            g.fillRoundedRectangle (r, radius::stage);
+            juce::Path outline, dashed;
+            outline.addRoundedRectangle (r.reduced (0.5f), radius::stage);
+            const float dashes[] = { 4.0f, 4.0f };
+            juce::PathStrokeType (1.0f).createDashedStroke (dashed, outline, dashes, 2);
+            g.setColour (line);
+            g.fillPath (dashed);
+        }
+
+        const auto fg = b.active ? juce::Colours::black : assigned ? text : textOff;
+
+        g.setColour (fg.withMultipliedAlpha (assigned ? 0.75f : 1.0f));
+        g.setFont (font (type::label));
+        g.drawText (b.label, rect.getX() + 16, rect.getY() + 12, juce::jmin (120, rect.getWidth() - 32), 30, juce::Justification::centredLeft);
+
+        if (b.active && rect.getWidth() >= 200)
+        {
+            const juce::Rectangle<float> pill ((float) rect.getRight() - 128.0f, (float) rect.getY() + 14.0f, 112.0f, 28.0f);
+            g.setColour (juce::Colours::black);
+            g.drawRoundedRectangle (pill.reduced (1.0f), 14.0f, 2.0f);
+            g.setFont (font (type::secondary));
+            g.drawText ("PLAYING", pill, juce::Justification::centred);
+        }
+
+        if (assigned)
+        {
+            g.setColour (fg);
+            g.setFont (font (large ? type::partLarge : type::partTop));
+            g.drawFittedText (b.preset, juce::Rectangle<int> (rect.getX() + 16, rect.getY() + 48, rect.getWidth() - 32, rect.getHeight() - 48 - 28),
+                              juce::Justification::centred, 3, 1.0f);
+        }
+    }
 
     // The note name large in the middle, and a needle on a scale from 50 cents flat to 50 cents sharp. Green
     // within 3 cents, amber within 10, red beyond.
@@ -379,6 +463,8 @@ private:
                     readout, juce::Justification::centred);
     }
 
+    stage::Touch touch;
+
     juce::String healthText;
     int healthLevel = 0;
     juce::Rectangle<int> healthRect;
@@ -389,8 +475,10 @@ private:
     juce::Rectangle<int> tunerRect, tunerArea;
 
     Song song;
+    Grid grid;
     std::vector<Button> buttons;
     std::vector<std::shared_ptr<Node>> chips;
     juce::Rectangle<int> prevRect, nextRect, currentRect;
     std::vector<juce::Rectangle<int>> buttonRects, chipRects;
+    std::vector<bool> buttonIsLarge;
 };

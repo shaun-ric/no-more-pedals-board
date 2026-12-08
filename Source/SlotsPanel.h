@@ -8,6 +8,7 @@
 
 #include "Core/Library.h"
 #include "MidiRouter.h"
+#include "Theme.h"
 
 // The footswitch buttons, on the Setlist tab. Two parts:
 //  - how many buttons the pedal has, and a MIDI learn button for each (global: learned once);
@@ -120,8 +121,8 @@ public:
             learn[k]->setButtonText (juce::String ((int) k + 1) + ": " + (learning ? juce::String ("Learning...")
                                                                           : bound.isNotEmpty() ? bound : juce::String ("MIDI")));
             learn[k]->setColour (juce::TextButton::buttonColourId,
-                                 learning ? juce::Colour (0xffc07a10)
-                                          : bound.isNotEmpty() ? juce::Colour (0xff2a6b5a) : juce::Colour (0xff3a3a3a));
+                                 learning ? theme::live
+                                          : bound.isNotEmpty() ? theme::bound : theme::raised);
         }
     }
 
